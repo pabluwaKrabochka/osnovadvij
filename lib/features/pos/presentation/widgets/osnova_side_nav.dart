@@ -462,8 +462,8 @@ class _SideNavTileState extends State<_SideNavTile> {
   }
 }
 
-/// Модальне вікно вибору кольорової гами та атмосфери OSNOVA POS
-class OsnovaThemePickerDialog extends StatelessWidget {
+/// Модальне вікно вибору кольорової гами (9 на сторінку + Counter Dots) та шрифту
+class OsnovaThemePickerDialog extends StatefulWidget {
   final PosController? controller;
 
   const OsnovaThemePickerDialog({super.key, this.controller});
@@ -479,15 +479,65 @@ class OsnovaThemePickerDialog extends StatelessWidget {
   }
 
   @override
+  State<OsnovaThemePickerDialog> createState() =>
+      _OsnovaThemePickerDialogState();
+}
+
+class _OsnovaThemePickerDialogState extends State<OsnovaThemePickerDialog> {
+  static const int _itemsPerPage = 9;
+  late final PageController _pageController;
+  late final List<List<OsnovaPalette>> _pages;
+  int _currentPage = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final all = OsnovaTheme.palettes.values.toList();
+    _pages = [];
+    for (int i = 0; i < all.length; i += _itemsPerPage) {
+      _pages.add(
+        all.sublist(i, (i + _itemsPerPage).clamp(0, all.length)),
+      );
+    }
+
+    final activeIdx = all.indexWhere((p) => p.id == OsnovaTheme.currentTheme);
+    _currentPage = activeIdx >= 0 ? (activeIdx ~/ _itemsPerPage) : 0;
+    _pageController = PageController(initialPage: _currentPage);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _goToPage(int page) {
+    if (page < 0 || page >= _pages.length) return;
+    HapticFeedback.selectionClick();
+    _pageController.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<OsnovaThemeId>(
-      valueListenable: OsnovaTheme.themeNotifier,
-      builder: (context, activeId, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        OsnovaTheme.themeNotifier,
+        OsnovaTheme.fontNotifier,
+      ]),
+      builder: (context, _) {
+        final activeId = OsnovaTheme.currentTheme;
+        final activeFont = OsnovaTheme.currentFontStyle;
         final isNeon = OsnovaTheme.isNeon;
+        final maxDialogHeight =
+            (MediaQuery.sizeOf(context).height - 24).clamp(430.0, 680.0);
 
         return Dialog(
           backgroundColor: OsnovaTheme.surfaceCard,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
             side: BorderSide(
@@ -497,9 +547,12 @@ class OsnovaThemePickerDialog extends StatelessWidget {
             ),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
+            constraints: BoxConstraints(
+              maxWidth: 780,
+              maxHeight: maxDialogHeight,
+            ),
             child: Container(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: isNeon
@@ -512,199 +565,398 @@ class OsnovaThemePickerDialog extends StatelessWidget {
                       ]
                     : null,
               ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            gradient: OsnovaTheme.goldGradient,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.palette_rounded,
-                            color: OsnovaTheme.bgDark,
-                            size: 22,
-                          ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          gradient: OsnovaTheme.goldGradient,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'АТМОСФЕРА ТА ТЕМА OSNOVA',
-                                style: TextStyle(
-                                  color: OsnovaTheme.goldBright,
-                                  fontWeight: FontWeight.w900,
-                                  fontSize: 16,
-                                  letterSpacing: 1.0,
-                                ),
+                        child: Icon(
+                          Icons.palette_rounded,
+                          color: OsnovaTheme.bgDark,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'АТМОСФЕРА, ТЕМА ТА ШРИФТ OSNOVA',
+                              style: TextStyle(
+                                color: OsnovaTheme.goldBright,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15.5,
+                                letterSpacing: 1.0,
                               ),
-                              Text(
-                                'Оберіть кольорову гаму під настрій зміни',
-                                style: TextStyle(
-                                  color: OsnovaTheme.sageMuted,
-                                  fontSize: 12,
-                                ),
+                            ),
+                            Text(
+                              'Оберіть стиль зміни або кінотему (сторінка ${_currentPage + 1} з ${_pages.length})',
+                              style: TextStyle(
+                                color: OsnovaTheme.sageMuted,
+                                fontSize: 12,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(context),
-                          icon: Icon(
-                            Icons.close_rounded,
-                            color: OsnovaTheme.sageMuted,
-                          ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(context),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: OsnovaTheme.sageMuted,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    GridView.count(
-                      crossAxisCount: 3,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.52,
-                      children: OsnovaTheme.palettes.values.map((palette) {
-                        final selected = palette.id == activeId;
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
 
+                  // Панель вибору шрифтів
+                  SizedBox(
+                    height: 36,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: OsnovaTheme.fonts.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (ctx, i) {
+                        final fontCfg = OsnovaTheme.fonts[i];
+                        final isFontSelected = fontCfg.id == activeFont;
                         return GestureDetector(
-                          onTap: () async {
-                            HapticFeedback.mediumImpact();
-                            if (controller != null) {
-                              await controller!.setTheme(palette.id);
-                            } else {
-                              await OsnovaTheme.setTheme(palette.id);
-                            }
-                            if (context.mounted) {
-                              OsnovaToast.success(
-                                context,
-                                'Тему змінено: ${palette.title}',
-                                subtitle: palette.subtitle,
-                              );
-                            }
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            OsnovaTheme.setFont(fontCfg.id);
                           },
                           child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 220),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: palette.cardActiveGradientColors,
-                              ),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: selected
-                                    ? (palette.isNeon
-                                        ? palette.neonGlow
-                                        : palette.goldBright)
-                                    : palette.gold.withValues(alpha: 0.35),
-                                width: selected ? 2.0 : 1.1,
-                              ),
-                              boxShadow: [
-                                if (palette.isNeon || selected)
-                                  BoxShadow(
-                                    color: (palette.isNeon
-                                            ? palette.neonGlow
-                                            : palette.gold)
-                                        .withValues(
-                                      alpha: selected ? 0.38 : 0.16,
-                                    ),
-                                    blurRadius: selected ? 18 : 10,
-                                    spreadRadius: selected ? 1 : 0,
-                                  ),
-                              ],
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            decoration: BoxDecoration(
+                              gradient: isFontSelected
+                                  ? OsnovaTheme.goldGradient
+                                  : null,
+                              color: isFontSelected
+                                  ? null
+                                  : OsnovaTheme.bgDark.withValues(alpha: 0.85),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isFontSelected
+                                    ? OsnovaTheme.goldBright
+                                    : OsnovaTheme.gold.withValues(alpha: 0.35),
+                                width: isFontSelected ? 1.4 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.all(6.5),
-                                      decoration: BoxDecoration(
-                                        color: palette.bgDeep,
-                                        borderRadius: BorderRadius.circular(9),
-                                        border: Border.all(
-                                          color:
-                                              palette.gold.withValues(alpha: 0.5),
-                                        ),
-                                      ),
-                                      child: Icon(
-                                        palette.icon,
-                                        size: 17,
-                                        color: palette.goldBright,
-                                      ),
-                                    ),
-                                    Row(
-                                      children: [
-                                        _ColorDot(color: palette.bgDark),
-                                        const SizedBox(width: 3),
-                                        _ColorDot(color: palette.gold),
-                                        const SizedBox(width: 3),
-                                        _ColorDot(
-                                          color: palette.neonGlow,
-                                          glow: palette.isNeon,
-                                        ),
-                                        if (selected) ...[
-                                          const SizedBox(width: 6),
-                                          Icon(
-                                            Icons.check_circle_rounded,
-                                            size: 18,
-                                            color: palette.goldBright,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ],
+                                Icon(
+                                  Icons.font_download_rounded,
+                                  size: 14,
+                                  color: isFontSelected
+                                      ? OsnovaTheme.bgDark
+                                      : OsnovaTheme.goldBright,
                                 ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      palette.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: palette.creamText,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 13.5,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      palette.subtitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: palette.sageMuted,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
+                                const SizedBox(width: 6),
+                                Text(
+                                  fontCfg.title,
+                                  style: TextStyle(
+                                    fontFamily: fontCfg.fontFamily,
+                                    color: isFontSelected
+                                        ? OsnovaTheme.bgDark
+                                        : OsnovaTheme.creamText,
+                                    fontWeight: isFontSelected
+                                        ? FontWeight.w900
+                                        : FontWeight.w700,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ],
                             ),
                           ),
                         );
-                      }).toList(),
+                      },
                     ),
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton(
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Сітка 3×3 (9 тем на сторінку) з перелистуванням
+                  Expanded(
+                    child: PageView.builder(
+                      controller: _pageController,
+                      itemCount: _pages.length,
+                      onPageChanged: (idx) {
+                        setState(() => _currentPage = idx);
+                      },
+                      itemBuilder: (ctx, pageIndex) {
+                        final pageItems = _pages[pageIndex];
+                        return LayoutBuilder(
+                          builder: (context, constraints) {
+                            const spacing = 10.0;
+                            final itemW =
+                                (constraints.maxWidth - spacing * 2) / 3;
+                            final itemH =
+                                (constraints.maxHeight - spacing * 2) / 3;
+                            final ratio = (itemW / itemH).clamp(1.25, 2.4);
+
+                            return GridView.builder(
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                crossAxisSpacing: spacing,
+                                mainAxisSpacing: spacing,
+                                childAspectRatio: ratio,
+                              ),
+                              itemCount: pageItems.length,
+                              itemBuilder: (_, idx) {
+                                final palette = pageItems[idx];
+                                final selected = palette.id == activeId;
+
+                                return GestureDetector(
+                                  onTap: () async {
+                                    HapticFeedback.mediumImpact();
+                                    if (widget.controller != null) {
+                                      await widget.controller!
+                                          .setTheme(palette.id);
+                                    } else {
+                                      await OsnovaTheme.setTheme(palette.id);
+                                    }
+                                    if (context.mounted) {
+                                      OsnovaToast.success(
+                                        context,
+                                        'Тему змінено: ${palette.title}',
+                                        subtitle: palette.subtitle,
+                                      );
+                                    }
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 220),
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: palette.cardActiveGradientColors,
+                                      ),
+                                      borderRadius: BorderRadius.circular(16),
+                                      border: Border.all(
+                                        color: selected
+                                            ? (palette.isNeon
+                                                ? palette.neonGlow
+                                                : palette.goldBright)
+                                            : palette.gold
+                                                .withValues(alpha: 0.35),
+                                        width: selected ? 2.0 : 1.1,
+                                      ),
+                                      boxShadow: [
+                                        if (palette.isNeon || selected)
+                                          BoxShadow(
+                                            color: (palette.isNeon
+                                                    ? palette.neonGlow
+                                                    : palette.gold)
+                                                .withValues(
+                                              alpha: selected ? 0.38 : 0.16,
+                                            ),
+                                            blurRadius: selected ? 18 : 10,
+                                            spreadRadius: selected ? 1 : 0,
+                                          ),
+                                      ],
+                                    ),
+                                    child: Stack(
+                                      children: [
+                                        if (palette.hasMatrixRain)
+                                          Positioned(
+                                            right: 4,
+                                            top: 24,
+                                            child: Text(
+                                              '0101\n1010\n0110',
+                                              style: TextStyle(
+                                                fontFamily: 'monospace',
+                                                fontSize: 10,
+                                                height: 1.1,
+                                                fontWeight: FontWeight.w800,
+                                                color: palette.gold
+                                                    .withValues(alpha: 0.3),
+                                              ),
+                                            ),
+                                          ),
+                                        Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.all(6),
+                                                  decoration: BoxDecoration(
+                                                    color: palette.bgDeep,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            9),
+                                                    border: Border.all(
+                                                      color: palette.gold
+                                                          .withValues(
+                                                              alpha: 0.5),
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    palette.icon,
+                                                    size: 16,
+                                                    color: palette.goldBright,
+                                                  ),
+                                                ),
+                                                Row(
+                                                  children: [
+                                                    _ColorDot(
+                                                        color: palette.bgDark),
+                                                    const SizedBox(width: 3),
+                                                    _ColorDot(
+                                                        color: palette.gold),
+                                                    const SizedBox(width: 3),
+                                                    _ColorDot(
+                                                      color: palette.neonGlow,
+                                                      glow: palette.isNeon,
+                                                    ),
+                                                    if (selected) ...[
+                                                      const SizedBox(width: 5),
+                                                      Icon(
+                                                        Icons
+                                                            .check_circle_rounded,
+                                                        size: 17,
+                                                        color:
+                                                            palette.goldBright,
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ),
+                                              ],
+                                            ),
+                                            Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  palette.title,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: palette.creamText,
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 13.5,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  palette.subtitle,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: palette.sageMuted,
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Нижня панель: Counter Dots + Навігація + Кнопка «Готово»
+                  Row(
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _currentPage > 0
+                            ? () => _goToPage(_currentPage - 1)
+                            : null,
+                        icon: Icon(
+                          Icons.chevron_left_rounded,
+                          color: _currentPage > 0
+                              ? OsnovaTheme.goldBright
+                              : OsnovaTheme.sageMuted.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(_pages.length, (index) {
+                          final active = index == _currentPage;
+                          return GestureDetector(
+                            onTap: () => _goToPage(index),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              margin: const EdgeInsets.symmetric(horizontal: 4),
+                              width: active ? 24 : 9,
+                              height: 9,
+                              decoration: BoxDecoration(
+                                gradient:
+                                    active ? OsnovaTheme.goldGradient : null,
+                                color: active
+                                    ? null
+                                    : OsnovaTheme.gold.withValues(alpha: 0.28),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: active
+                                      ? OsnovaTheme.goldBright
+                                      : Colors.transparent,
+                                  width: 1,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _currentPage < _pages.length - 1
+                            ? () => _goToPage(_currentPage + 1)
+                            : null,
+                        icon: Icon(
+                          Icons.chevron_right_rounded,
+                          color: _currentPage < _pages.length - 1
+                              ? OsnovaTheme.goldBright
+                              : OsnovaTheme.sageMuted.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _currentPage == 0
+                            ? 'Базові та ігрові'
+                            : 'Кіно та фантастика',
+                        style: TextStyle(
+                          color: OsnovaTheme.sageMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: OsnovaTheme.gold,
                           foregroundColor: OsnovaTheme.bgDark,
@@ -722,9 +974,9 @@ class OsnovaThemePickerDialog extends StatelessWidget {
                           style: TextStyle(fontWeight: FontWeight.w900),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),

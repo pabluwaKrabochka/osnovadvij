@@ -304,20 +304,19 @@ class _AnimatedProductCardState extends State<AnimatedProductCard>
                           ],
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          widget.product.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: hasItems
-                                ? Colors.white
-                                : OsnovaTheme.creamText,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14.5,
-                            height: 1.2,
-                            letterSpacing: 0.15,
-                          ),
-                        ),
+                       Text(
+  widget.product.name,
+  maxLines: 2,
+  overflow: TextOverflow.ellipsis,
+  style: TextStyle(
+    fontFamily: OsnovaTheme.fontFamily,
+    color: OsnovaTheme.creamText,
+    fontSize: 22,
+    height: 1.15,
+    fontWeight: FontWeight.w800,
+    letterSpacing: 0.2,
+  ),
+),
                         const SizedBox(height: 4),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,

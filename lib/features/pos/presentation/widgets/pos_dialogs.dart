@@ -8,7 +8,91 @@ import '../controllers/pos_controller.dart';
 import 'cash_operations_z_report.dart';
 import 'osnova_toast.dart';
 
+/// Гарантує виклик dispose() для контролерів лише ПІСЛЯ завершення анімації закриття діалогу.
+class _DialogResourceScope extends StatefulWidget {
+  final List<ChangeNotifier> resources;
+  final Widget child;
+
+  const _DialogResourceScope({
+    required this.resources,
+    required this.child,
+  });
+
+  @override
+  State<_DialogResourceScope> createState() => _DialogResourceScopeState();
+}
+
+class _DialogResourceScopeState extends State<_DialogResourceScope> {
+  @override
+  void dispose() {
+    for (final resource in widget.resources) {
+      resource.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class PosDialogs {
+  static void _unfocusAll() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  /// Базова обгортка для всіх діалогів:
+  /// - піднімає вікно над клавіатурою
+  /// - ховає клавіатуру при тапі в будь-яке пусте місце діалогу
+  static Widget _keyboardSafeDialog({
+    required BuildContext context,
+    required double maxWidth,
+    double? maxHeight,
+    Color? borderColor,
+    required Widget child,
+  }) {
+    final media = MediaQuery.of(context);
+    final keyboardBottom = media.viewInsets.bottom;
+    final availableHeight = (media.size.height - keyboardBottom - 24).clamp(
+      220.0,
+      maxHeight ?? 680.0,
+    );
+
+    return AnimatedPadding(
+      padding: EdgeInsets.only(bottom: keyboardBottom),
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutCubic,
+      child: MediaQuery.removeViewInsets(
+        removeBottom: true,
+        context: context,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _unfocusAll,
+          child: Dialog(
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            backgroundColor: OsnovaTheme.surfaceCard,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: BorderSide(
+                color: borderColor ?? OsnovaTheme.gold.withValues(alpha: 0.48),
+                width: 1.2,
+              ),
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: maxWidth,
+                maxHeight: availableHeight,
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   static InputDecoration _premiumInput({
     required String label,
     String? hint,
@@ -115,7 +199,10 @@ class PosDialogs {
           const SizedBox(width: 6),
         ],
         IconButton(
-          onPressed: onClose,
+          onPressed: () {
+            _unfocusAll();
+            onClose();
+          },
           icon: Icon(Icons.close_rounded, color: OsnovaTheme.sageMuted),
         ),
       ],
@@ -155,7 +242,12 @@ class PosDialogs {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(13),
-          onTap: onPressed,
+          onTap: onPressed == null
+              ? null
+              : () {
+                  _unfocusAll();
+                  onPressed();
+                },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
             child: Row(
@@ -191,219 +283,285 @@ class PosDialogs {
     String? initialEditCategory,
   }) async {
     final newCatCtrl = TextEditingController();
+    final catScrollCtrl = ScrollController();
 
     await showDialog(
       context: context,
-      builder: (ctx) => ListenableBuilder(
-        listenable: controller,
-        builder: (ctx, _) {
-          final editableCategories =
-              controller.categories.where((c) => c != 'Усі').toList();
+      builder: (ctx) => _DialogResourceScope(
+        resources: [newCatCtrl, catScrollCtrl],
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (ctx, _) {
+            final editableCategories =
+                controller.categories.where((c) => c != 'Усі').toList();
 
-          return Dialog(
-            backgroundColor: OsnovaTheme.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: OsnovaTheme.gold.withValues(alpha: 0.48),
-                width: 1.2,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500, maxHeight: 580),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _dialogHeader(
-                      icon: Icons.category_rounded,
-                      title: 'КАТЕГОРІЇ ВІТРИНИ',
-                      subtitle:
-                          'Додавайте, перейменовуйте, видаляйте та змінюйте порядок вкладок',
-                      onClose: () => Navigator.pop(ctx),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: newCatCtrl,
-                            maxLength: 24,
-                            decoration: _premiumInput(
-                              label: 'Нова категорія',
-                              hint: 'Напр. Кальяни / Снеки / Турніри',
-                              icon: Icons.add_box_outlined,
-                            ).copyWith(counterText: ''),
+            return _keyboardSafeDialog(
+              context: ctx,
+              maxWidth: 500,
+              maxHeight: 580,
+              child: LayoutBuilder(
+                builder: (ctx, boxConstraints) {
+                  final isCompactHeight = boxConstraints.maxHeight < 380;
+
+                  final header = _dialogHeader(
+                    icon: Icons.category_rounded,
+                    title: 'КАТЕГОРІЇ ВІТРИНИ',
+                    subtitle:
+                        'Додавайте, перейменовуйте, видаляйте та змінюйте порядок вкладок',
+                    onClose: () => Navigator.pop(ctx),
+                  );
+
+                  final addRow = Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: newCatCtrl,
+                          maxLength: 24,
+                          scrollPadding: const EdgeInsets.only(bottom: 100),
+                          style: TextStyle(
+                            color: OsnovaTheme.creamText,
+                            fontWeight: FontWeight.w700,
                           ),
+                          decoration: _premiumInput(
+                            label: 'Нова категорія',
+                            hint: 'Напр. Кальяни / Снеки / Турніри',
+                            icon: Icons.add_box_outlined,
+                          ).copyWith(counterText: ''),
                         ),
-                        const SizedBox(width: 10),
-                        _goldPrimaryButton(
-                          icon: Icons.add_rounded,
-                          label: 'Додати',
-                          onPressed: () async {
-                            final name = newCatCtrl.text.trim();
-                            if (name.isEmpty) return;
-                            final ok = await controller.addCategory(name);
-                            if (!ctx.mounted) return;
-                            if (ok) {
-                              newCatCtrl.clear();
-                              OsnovaToast.success(
-                                ctx,
-                                'Категорію додано',
-                                subtitle: name,
-                              );
-                            } else {
-                              OsnovaToast.warning(
-                                ctx,
-                                'Така категорія вже існує',
-                              );
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'ПОТОЧНІ КАТЕГОРІЇ (ПЕРЕТЯГУЙТЕ ДЛЯ ЗМІНИ ПОРЯДКУ):',
-                      style: TextStyle(
-                        color: OsnovaTheme.sageMuted,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.7,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: ReorderableListView.builder(
-                        buildDefaultDragHandles: false,
-                        itemCount: editableCategories.length,
-                        onReorderItem: (oldIndex, newIndex) async {
-                          final updated =
-                              List<String>.from(editableCategories);
-                          final moved = updated.removeAt(oldIndex);
-                          updated.insert(newIndex, moved);
-                          await controller.reorderCategories(updated);
+                      const SizedBox(width: 10),
+                      _goldPrimaryButton(
+                        icon: Icons.add_rounded,
+                        label: 'Додати',
+                        onPressed: () async {
+                          final name = newCatCtrl.text.trim();
+                          if (name.isEmpty) return;
+                          final ok = await controller.addCategory(name);
+                          if (!ctx.mounted) return;
+                          if (ok) {
+                            newCatCtrl.clear();
+                            OsnovaToast.success(
+                              ctx,
+                              'Категорію додано',
+                              subtitle: name,
+                            );
+                          } else {
+                            OsnovaToast.warning(
+                              ctx,
+                              'Така категорія вже існує',
+                            );
+                          }
                         },
-                        itemBuilder: (ctx, idx) {
-                          final cat = editableCategories[idx];
-                          final isProtected = cat == 'Основне меню';
-                          final count = controller.allProducts
-                              .where((p) => p.category == cat)
-                              .length;
+                      ),
+                    ],
+                  );
 
-                          return Container(
-                            key: ValueKey('cat_$cat'),
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
+                  final listTitle = Text(
+                    'ПОТОЧНІ КАТЕГОРІЇ (ПЕРЕТЯГУЙТЕ ЗА ⋮⋮ ДЛЯ ЗМІНИ ПОРЯДКУ):',
+                    style: TextStyle(
+                      color: OsnovaTheme.sageMuted,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.7,
+                    ),
+                  );
+
+                  final categoriesList = RawScrollbar(
+                    controller: catScrollCtrl,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    interactive: true,
+                    thickness: 5.5,
+                    radius: const Radius.circular(8),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 4,
+                      horizontal: 2,
+                    ),
+                    thumbColor: OsnovaTheme.gold.withValues(alpha: 0.85),
+                    trackColor: OsnovaTheme.bgDeep.withValues(alpha: 0.65),
+                    trackBorderColor: OsnovaTheme.gold.withValues(alpha: 0.25),
+                    child: ReorderableListView.builder(
+                      scrollController: catScrollCtrl,
+                      buildDefaultDragHandles: false,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.only(right: 12),
+                      itemCount: editableCategories.length,
+                      onReorderItem: (oldIndex, newIndex) async {
+                        final updated = List<String>.from(editableCategories);
+                        final moved = updated.removeAt(oldIndex);
+                        updated.insert(newIndex, moved);
+                        await controller.reorderCategories(updated);
+                      },
+                      itemBuilder: (ctx, idx) {
+                        final cat = editableCategories[idx];
+                        final isProtected = cat == 'Основне меню';
+                        final count = controller.allProducts
+                            .where((p) => p.category == cat)
+                            .length;
+
+                        return Container(
+                          key: ValueKey('cat_$cat'),
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0A1914),
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(
+                              color: OsnovaTheme.gold.withValues(alpha: 0.25),
                             ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0A1914),
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(
-                                color: OsnovaTheme.gold.withValues(alpha: 0.25),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                ReorderableDragStartListener(
-                                  index: idx,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(right: 10),
-                                    child: Icon(
-                                      Icons.drag_indicator_rounded,
-                                      color: OsnovaTheme.goldBright,
-                                      size: 20,
-                                    ),
+                          ),
+                          child: Row(
+                            children: [
+                              ReorderableDragStartListener(
+                                index: idx,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    2,
+                                    6,
+                                    10,
+                                    6,
                                   ),
-                                ),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        cat,
-                                        style: TextStyle(
-                                          color: OsnovaTheme.creamText,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                      Text(
-                                        '$count поз.',
-                                        style: TextStyle(
-                                          color: OsnovaTheme.sageMuted,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: 'Перейменувати',
-                                  visualDensity: VisualDensity.compact,
-                                  icon: Icon(
-                                    Icons.edit_rounded,
-                                    size: 18,
+                                  child: Icon(
+                                    Icons.drag_indicator_rounded,
                                     color: OsnovaTheme.goldBright,
+                                    size: 20,
                                   ),
-                                  onPressed: () => showEditCategoryDialog(
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      cat,
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13.5,
+                                      ),
+                                    ),
+                                    Text(
+                                      '$count поз.',
+                                      style: TextStyle(
+                                        color: OsnovaTheme.sageMuted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Перейменувати',
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  Icons.edit_rounded,
+                                  size: 18,
+                                  color: OsnovaTheme.goldBright,
+                                ),
+                                onPressed: () {
+                                  _unfocusAll();
+                                  showEditCategoryDialog(
                                     ctx,
                                     controller,
                                     cat,
+                                  );
+                                },
+                              ),
+                              if (!isProtected)
+                                IconButton(
+                                  tooltip: 'Видалити категорію',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 19,
+                                    color: Colors.redAccent,
                                   ),
+                                  onPressed: () async {
+                                    _unfocusAll();
+                                    await controller.deleteCategory(cat);
+                                    if (ctx.mounted) {
+                                      OsnovaToast.success(
+                                        ctx,
+                                        'Категорію видалено',
+                                        subtitle:
+                                            'Позиції перенесено в «Основне меню»',
+                                      );
+                                    }
+                                  },
                                 ),
-                                if (!isProtected)
-                                  IconButton(
-                                    tooltip: 'Видалити категорію',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 19,
-                                      color: Colors.redAccent,
-                                    ),
-                                    onPressed: () async {
-                                      await controller.deleteCategory(cat);
-                                      if (ctx.mounted) {
-                                        OsnovaToast.success(
-                                          ctx,
-                                          'Категорію видалено',
-                                          subtitle:
-                                              'Позиції перенесено в «Основне меню»',
-                                        );
-                                      }
-                                    },
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: _goldPrimaryButton(
-                        icon: Icons.check_rounded,
-                        label: 'Готово',
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
+                  );
+
+                  final doneButton = Align(
+                    alignment: Alignment.centerRight,
+                    child: _goldPrimaryButton(
+                      icon: Icons.check_rounded,
+                      label: 'Готово',
+                      onPressed: () => Navigator.pop(ctx),
                     ),
-                  ],
-                ),
+                  );
+
+                  if (isCompactHeight) {
+                    return SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          header,
+                          const SizedBox(height: 12),
+                          addRow,
+                          const SizedBox(height: 12),
+                          listTitle,
+                          const SizedBox(height: 8),
+                          SizedBox(height: 150, child: categoriesList),
+                          const SizedBox(height: 10),
+                          doneButton,
+                        ],
+                      ),
+                    );
+                  }
+
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        header,
+                        const SizedBox(height: 14),
+                        addRow,
+                        const SizedBox(height: 14),
+                        listTitle,
+                        const SizedBox(height: 8),
+                        Expanded(child: categoriesList),
+                        const SizedBox(height: 10),
+                        doneButton,
+                      ],
+                    ),
+                  );
+                },
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+
+    _unfocusAll();
   }
 
-  /// Швидке редагування / видалення конкретної категорії (по затисканню на чіп у слайдері)
+  /// Швидке редагування / видалення конкретної категорії
   static Future<void> showEditCategoryDialog(
     BuildContext context,
     PosController controller,
@@ -414,18 +572,13 @@ class PosDialogs {
 
     await showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: OsnovaTheme.surfaceCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(
-            color: OsnovaTheme.gold.withValues(alpha: 0.48),
-            width: 1.2,
-          ),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Padding(
+      builder: (ctx) => _DialogResourceScope(
+        resources: [editCtrl],
+        child: _keyboardSafeDialog(
+          context: ctx,
+          maxWidth: 420,
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -445,13 +598,13 @@ class PosDialogs {
                             color: Colors.redAccent,
                           ),
                           onPressed: () async {
+                            _unfocusAll();
                             await controller.deleteCategory(categoryName);
                             if (ctx.mounted) {
                               OsnovaToast.success(
                                 ctx,
                                 'Категорію видалено',
-                                subtitle:
-                                    'Позиції перенесено в «Основне меню»',
+                                subtitle: 'Позиції перенесено в «Основне меню»',
                               );
                               Navigator.pop(ctx);
                             }
@@ -463,6 +616,7 @@ class PosDialogs {
                   controller: editCtrl,
                   autofocus: true,
                   maxLength: 24,
+                  scrollPadding: const EdgeInsets.only(bottom: 100),
                   style: TextStyle(
                     color: OsnovaTheme.creamText,
                     fontWeight: FontWeight.w700,
@@ -477,7 +631,10 @@ class PosDialogs {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
-                      onPressed: () => Navigator.pop(ctx),
+                      onPressed: () {
+                        _unfocusAll();
+                        Navigator.pop(ctx);
+                      },
                       child: Text(
                         'Скасувати',
                         style: TextStyle(color: OsnovaTheme.sageMuted),
@@ -518,6 +675,8 @@ class PosDialogs {
         ),
       ),
     );
+
+    _unfocusAll();
   }
 
   /// 1. Ручне редагування суми готівки в касі
@@ -536,18 +695,13 @@ class PosDialogs {
 
     await showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: OsnovaTheme.surfaceCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(
-            color: OsnovaTheme.gold.withValues(alpha: 0.48),
-            width: 1.2,
-          ),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
+      builder: (ctx) => _DialogResourceScope(
+        resources: [cashCtrl],
+        child: _keyboardSafeDialog(
+          context: ctx,
+          maxWidth: 460,
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -597,6 +751,7 @@ class PosDialogs {
                 TextField(
                   controller: cashCtrl,
                   autofocus: true,
+                  scrollPadding: const EdgeInsets.only(bottom: 100),
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   inputFormatters: [
@@ -640,7 +795,10 @@ class PosDialogs {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(
-                      onPressed: () => Navigator.pop(ctx),
+                      onPressed: () {
+                        _unfocusAll();
+                        Navigator.pop(ctx);
+                      },
                       child: Text(
                         'Скасувати',
                         style: TextStyle(color: OsnovaTheme.sageMuted),
@@ -672,6 +830,8 @@ class PosDialogs {
         ),
       ),
     );
+
+    _unfocusAll();
   }
 
   /// 2. Журнал поточної зміни (Чеки, Журнал витрат, Касові операції)
@@ -688,10 +848,16 @@ class PosDialogs {
               .fold<int>(0, (sum, o) => sum + o.totalAmount);
           final totalExpenses = controller.shiftExpenses
               .fold<int>(0, (sum, e) => sum + e.amount);
+          final maxDialogHeight =
+              (MediaQuery.sizeOf(ctx).height - 24).clamp(320.0, 590.0);
 
           return DefaultTabController(
             length: 3,
             child: Dialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
               backgroundColor: OsnovaTheme.surfaceCard,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(22),
@@ -701,7 +867,10 @@ class PosDialogs {
                 ),
               ),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720, maxHeight: 590),
+                constraints: BoxConstraints(
+                  maxWidth: 720,
+                  maxHeight: maxDialogHeight,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -1339,25 +1508,22 @@ class PosDialogs {
 
     await showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final previewPrice = MoneyFormatter.parseToKopecks(priceCtrl.text);
-          final previewCost = MoneyFormatter.parseToKopecks(costCtrl.text);
-          final marginKopecks =
-              previewPrice > 0 && previewCost > 0 ? previewPrice - previewCost : 0;
+      builder: (ctx) => _DialogResourceScope(
+        resources: [nameCtrl, priceCtrl, costCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final previewPrice = MoneyFormatter.parseToKopecks(priceCtrl.text);
+            final previewCost = MoneyFormatter.parseToKopecks(costCtrl.text);
+            final marginKopecks = previewPrice > 0 && previewCost > 0
+                ? previewPrice - previewCost
+                : 0;
 
-          return Dialog(
-            backgroundColor: OsnovaTheme.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: OsnovaTheme.gold.withValues(alpha: 0.48),
-                width: 1.2,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Padding(
+            return _keyboardSafeDialog(
+              context: ctx,
+              maxWidth: 640,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1382,6 +1548,8 @@ class PosDialogs {
                               TextField(
                                 controller: nameCtrl,
                                 autofocus: true,
+                                scrollPadding:
+                                    const EdgeInsets.only(bottom: 100),
                                 onChanged: (_) => setDialogState(() {}),
                                 style: TextStyle(
                                   color: OsnovaTheme.creamText,
@@ -1399,6 +1567,8 @@ class PosDialogs {
                                   Expanded(
                                     child: TextField(
                                       controller: priceCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 100),
                                       onChanged: (_) => setDialogState(() {}),
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
@@ -1424,6 +1594,8 @@ class PosDialogs {
                                   Expanded(
                                     child: TextField(
                                       controller: costCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 100),
                                       onChanged: (_) => setDialogState(() {}),
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
@@ -1467,6 +1639,7 @@ class PosDialogs {
                                       ),
                                     ),
                                     onPressed: () {
+                                      _unfocusAll();
                                       setDialogState(() {
                                         priceCtrl.text = p.toString();
                                       });
@@ -1512,8 +1685,10 @@ class PosDialogs {
                                           : OsnovaTheme.gold
                                               .withValues(alpha: 0.28),
                                     ),
-                                    onSelected: (_) =>
-                                        setDialogState(() => category = cat),
+                                    onSelected: (_) {
+                                      _unfocusAll();
+                                      setDialogState(() => category = cat);
+                                    },
                                   );
                                 }).toList(),
                               ),
@@ -1654,7 +1829,10 @@ class PosDialogs {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         TextButton(
-                          onPressed: () => Navigator.pop(ctx),
+                          onPressed: () {
+                            _unfocusAll();
+                            Navigator.pop(ctx);
+                          },
                           child: Text(
                             'Скасувати',
                             style: TextStyle(color: OsnovaTheme.sageMuted),
@@ -1698,11 +1876,13 @@ class PosDialogs {
                   ],
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+
+    _unfocusAll();
   }
 
   /// 4. Внесення витрати
@@ -1725,24 +1905,21 @@ class PosDialogs {
 
     await showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final enteredKopecks = MoneyFormatter.parseToKopecks(amountCtrl.text);
-          final exceedsDrawer = source == 'cash_drawer' &&
-              enteredKopecks > controller.currentCashInDrawer;
+      builder: (ctx) => _DialogResourceScope(
+        resources: [titleCtrl, amountCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final enteredKopecks =
+                MoneyFormatter.parseToKopecks(amountCtrl.text);
+            final exceedsDrawer = source == 'cash_drawer' &&
+                enteredKopecks > controller.currentCashInDrawer;
 
-          return Dialog(
-            backgroundColor: OsnovaTheme.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: OsnovaTheme.gold.withValues(alpha: 0.48),
-                width: 1.2,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Padding(
+            return _keyboardSafeDialog(
+              context: ctx,
+              maxWidth: 520,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1775,6 +1952,7 @@ class PosDialogs {
                             ),
                           ),
                           onPressed: () {
+                            _unfocusAll();
                             setDialogState(() => titleCtrl.text = tpl);
                           },
                         );
@@ -1784,6 +1962,7 @@ class PosDialogs {
                     TextField(
                       controller: titleCtrl,
                       autofocus: true,
+                      scrollPadding: const EdgeInsets.only(bottom: 100),
                       style: TextStyle(
                         color: OsnovaTheme.creamText,
                         fontWeight: FontWeight.w700,
@@ -1797,6 +1976,7 @@ class PosDialogs {
                     const SizedBox(height: 12),
                     TextField(
                       controller: amountCtrl,
+                      scrollPadding: const EdgeInsets.only(bottom: 100),
                       onChanged: (_) => setDialogState(() {}),
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
@@ -1835,8 +2015,10 @@ class PosDialogs {
                             icon: Icons.point_of_sale_rounded,
                             isSelected: source == 'cash_drawer',
                             accentColor: OsnovaTheme.goldBright,
-                            onTap: () =>
-                                setDialogState(() => source = 'cash_drawer'),
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() => source = 'cash_drawer');
+                            },
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -1847,8 +2029,10 @@ class PosDialogs {
                             icon: Icons.credit_card_rounded,
                             isSelected: source == 'external',
                             accentColor: const Color(0xFF4FC3F7),
-                            onTap: () =>
-                                setDialogState(() => source = 'external'),
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() => source = 'external');
+                            },
                           ),
                         ),
                       ],
@@ -1890,7 +2074,10 @@ class PosDialogs {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         TextButton(
-                          onPressed: () => Navigator.pop(ctx),
+                          onPressed: () {
+                            _unfocusAll();
+                            Navigator.pop(ctx);
+                          },
                           child: Text(
                             'Скасувати',
                             style: TextStyle(color: OsnovaTheme.sageMuted),
@@ -1903,8 +2090,7 @@ class PosDialogs {
                           onPressed: () async {
                             final amount =
                                 MoneyFormatter.parseToKopecks(amountCtrl.text);
-                            if (titleCtrl.text.trim().isNotEmpty &&
-                                amount > 0) {
+                            if (titleCtrl.text.trim().isNotEmpty && amount > 0) {
                               await controller.addExpense(
                                 titleCtrl.text.trim(),
                                 amount,
@@ -1932,11 +2118,13 @@ class PosDialogs {
                   ],
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+
+    _unfocusAll();
   }
 
   static Widget _sourceSelectorCard({
@@ -2006,14 +2194,17 @@ class PosDialogs {
     );
   }
 
-  /// 5. X-звіт та Z-звіт
+/// 5. X-звіт та Z-звіт
   static Future<void> showReportDialog(
     BuildContext context,
     PosController controller, {
     required bool isZReport,
     required void Function(String? error) onPrintFinished,
   }) async {
-    final report = await controller.buildReport(isZReport: isZReport);
+    final report = await controller.buildReport(
+      isZReport: isZReport,
+      commitClose: false,
+    );
     if (report == null || !context.mounted) return;
 
     final standardZ = controller.lastStandardZReport;
@@ -2023,217 +2214,398 @@ class PosDialogs {
 
     await showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: OsnovaTheme.surfaceCard,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(
-            color: (isZReport ? OsnovaTheme.goldBright : OsnovaTheme.liveGreen)
-                .withValues(alpha: 0.55),
-            width: 1.3,
-          ),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 680),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _dialogHeader(
-                  icon: isZReport
-                      ? Icons.lock_clock_rounded
-                      : Icons.analytics_rounded,
-                  title: isZReport
-                      ? 'Z-ЗВІТ • ЗАКРИТТЯ ЗМІНИ №${report.shiftId}'
-                      : 'X-ЗВІТ • ПРОМІЖНИЙ ЗВІТ №${report.shiftId}',
-                  subtitle: isZReport
-                      ? 'Фіскальний підсумок зміни за стандартом ДПС / Poster'
-                      : 'Поточний зріз каси без закриття робочої зміни',
-                  accentColor: isZReport ? null : OsnovaTheme.liveGreen,
-                  onClose: () => Navigator.pop(ctx),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    _miniKpiBox(
-                      label: 'Загальна виручка',
-                      value: MoneyFormatter.format(report.totalRevenue),
-                      valueColor: OsnovaTheme.goldBright,
-                      icon: Icons.trending_up_rounded,
-                    ),
-                    const SizedBox(width: 8),
-                    _miniKpiBox(
-                      label: 'Готівка в касі',
-                      value: MoneyFormatter.format(report.expectedCashInDrawer),
-                      valueColor: OsnovaTheme.liveGreen,
-                      icon: Icons.payments_outlined,
-                    ),
-                    const SizedBox(width: 8),
-                    _miniKpiBox(
-                      label: 'Пробито чеків',
-                      value: '${report.ordersCount} шт',
-                      valueColor: OsnovaTheme.creamText,
-                      icon: Icons.receipt_long_outlined,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (standardZ != null)
-                          StandardZReportView(report: standardZ)
-                        else
-                          Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF0A1914),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                color: OsnovaTheme.gold.withValues(alpha: 0.25),
-                              ),
-                            ),
-                            child: Text(
-                              lines.join('\n'),
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 13,
-                                color: OsnovaTheme.creamText,
-                              ),
-                            ),
-                          ),
-                        if (isZReport && tgConfigured) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color:
-                                  OsnovaTheme.liveGreen.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: OsnovaTheme.liveGreen
-                                    .withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  color: OsnovaTheme.liveGreen,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Z-звіт автоматично надіслано команді в Telegram. Автозакриття налаштовано на 23:50.',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: OsnovaTheme.creamText,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        if (!hasPrinter) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: OsnovaTheme.gold.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: OsnovaTheme.gold.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.print_disabled_outlined,
-                                  color: OsnovaTheme.goldBright,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Принтер Xprinter не підключено — звіт можна надіслати файлом у Telegram.',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: OsnovaTheme.creamText,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
+      builder: (ctx) {
+        bool isClosingShift = false;
+
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final maxDialogHeight =
+                (MediaQuery.sizeOf(ctx).height - 24).clamp(320.0, 680.0);
+
+            Future<void> handleCloseShift() async {
+              final confirmed = await showDialog<bool>(
+                context: ctx,
+                builder: (confirmCtx) => AlertDialog(
+                  backgroundColor: OsnovaTheme.surfaceCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(
+                      color: OsnovaTheme.goldBright.withValues(alpha: 0.55),
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
+                  title: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        color: OsnovaTheme.goldBright,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Закрити зміну №${report.shiftId}?',
+                          style: TextStyle(
+                            color: OsnovaTheme.goldBright,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 17,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  content: Text(
+                    'Готівка в касі (${MoneyFormatter.format(report.expectedCashInDrawer)}) буде обнулена, поточна зміна закриється${tgConfigured ? ', а фінальний Z-звіт надішлеться в Telegram' : ''}.\n\nПродовжити?',
+                    style: TextStyle(
+                      color: OsnovaTheme.creamText,
+                      fontSize: 13.5,
+                      height: 1.4,
+                    ),
+                  ),
+                  actions: [
                     TextButton(
-                      onPressed: () => Navigator.pop(ctx),
+                      onPressed: () => Navigator.pop(confirmCtx, false),
                       child: Text(
-                        'Закрити',
+                        'Скасувати',
                         style: TextStyle(color: OsnovaTheme.sageMuted),
                       ),
                     ),
-                    const Spacer(),
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: OsnovaTheme.goldBright,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
-                        ),
-                        side: BorderSide(
-                          color: OsnovaTheme.gold.withValues(alpha: 0.45),
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      icon: const Icon(Icons.send_rounded, size: 18),
-                      label: const Text(
-                        'Файл у Telegram',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      onPressed: () async {
-                        await controller.exportReportToTelegram(report);
-                      },
-                    ),
-                    const SizedBox(width: 10),
                     _goldPrimaryButton(
-                      icon: Icons.print_rounded,
-                      label: 'Друк (Xprinter)',
-                      onPressed: !hasPrinter
-                          ? null
-                          : () async {
-                              final err =
-                                  await controller.printCurrentReceipt();
-                              onPrintFinished(err);
-                              if (ctx.mounted) Navigator.pop(ctx);
-                            },
+                      icon: Icons.lock_clock_rounded,
+                      label: 'Так, закрити зміну',
+                      onPressed: () => Navigator.pop(confirmCtx, true),
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+              );
 
-    if (isZReport) {
-      await controller.initPos();
-    }
+              if (confirmed != true || !ctx.mounted) return;
+
+              setDialogState(() => isClosingShift = true);
+              await controller.closeShiftFromZReport();
+
+              if (!ctx.mounted) return;
+              OsnovaToast.success(
+                ctx,
+                'Зміну №${report.shiftId} закрито',
+                subtitle: 'Касу обнулено, відкрито нову зміну',
+              );
+              Navigator.pop(ctx);
+            }
+
+            return Dialog(
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              backgroundColor: OsnovaTheme.surfaceCard,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(22),
+                side: BorderSide(
+                  color: (isZReport
+                          ? OsnovaTheme.goldBright
+                          : OsnovaTheme.liveGreen)
+                      .withValues(alpha: 0.55),
+                  width: 1.3,
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 540,
+                  maxHeight: maxDialogHeight,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _dialogHeader(
+                        icon: isZReport
+                            ? Icons.lock_clock_rounded
+                            : Icons.analytics_rounded,
+                        title: isZReport
+                            ? 'Z-ЗВІТ • ЗМІНА №${report.shiftId}'
+                            : 'X-ЗВІТ • ПРОМІЖНИЙ ЗВІТ №${report.shiftId}',
+                        subtitle: isZReport
+                            ? 'Попередній підсумок перед закриттям зміни та обнуленням каси'
+                            : 'Поточний зріз каси без закриття робочої зміни',
+                        accentColor: isZReport ? null : OsnovaTheme.liveGreen,
+                        onClose:
+                            isClosingShift ? () {} : () => Navigator.pop(ctx),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          _miniKpiBox(
+                            label: 'Загальна виручка',
+                            value: MoneyFormatter.format(report.totalRevenue),
+                            valueColor: OsnovaTheme.goldBright,
+                            icon: Icons.trending_up_rounded,
+                          ),
+                          const SizedBox(width: 8),
+                          _miniKpiBox(
+                            label: 'Готівка в касі',
+                            value: MoneyFormatter.format(
+                              report.expectedCashInDrawer,
+                            ),
+                            valueColor: OsnovaTheme.liveGreen,
+                            icon: Icons.payments_outlined,
+                          ),
+                          const SizedBox(width: 8),
+                          _miniKpiBox(
+                            label: 'Пробито чеків',
+                            value: '${report.ordersCount} шт',
+                            valueColor: OsnovaTheme.creamText,
+                            icon: Icons.receipt_long_outlined,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (standardZ != null)
+                                StandardZReportView(report: standardZ)
+                              else
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0A1914),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: OsnovaTheme.gold
+                                          .withValues(alpha: 0.25),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    lines.join('\n'),
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 13,
+                                      color: OsnovaTheme.creamText,
+                                    ),
+                                  ),
+                                ),
+                              if (isZReport) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: OsnovaTheme.gold
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: OsnovaTheme.gold
+                                          .withValues(alpha: 0.38),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.info_outline_rounded,
+                                        color: OsnovaTheme.goldBright,
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Зміна ще активна. Натисніть «Закрити зміну», щоб зафіксувати Z-звіт${tgConfigured ? ', надіслати його в Telegram' : ''} та обнулити касу.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: OsnovaTheme.creamText,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                              if (!hasPrinter) ...[
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(11),
+                                  decoration: BoxDecoration(
+                                    color: OsnovaTheme.gold
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: OsnovaTheme.gold
+                                          .withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.print_disabled_outlined,
+                                        color: OsnovaTheme.goldBright,
+                                        size: 18,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Принтер Xprinter не підключено — звіт можна надіслати файлом у Telegram.',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: OsnovaTheme.creamText,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (isZReport) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: OsnovaTheme.goldBright,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 11,
+                                  ),
+                                  side: BorderSide(
+                                    color: OsnovaTheme.gold
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.send_rounded, size: 17),
+                                label: const Text(
+                                  'Файл у Telegram',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                                onPressed: isClosingShift
+                                    ? null
+                                    : () async {
+                                        await controller
+                                            .exportReportToTelegram(report);
+                                      },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: OsnovaTheme.goldBright,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 11,
+                                  ),
+                                  side: BorderSide(
+                                    color: OsnovaTheme.gold
+                                        .withValues(alpha: 0.45),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.print_rounded, size: 17),
+                                label: const Text(
+                                  'Друк (Xprinter)',
+                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                                onPressed: (!hasPrinter || isClosingShift)
+                                    ? null
+                                    : () async {
+                                        final err = await controller
+                                            .printCurrentReceipt();
+                                        onPrintFinished(err);
+                                      },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            TextButton(
+                              onPressed: isClosingShift
+                                  ? null
+                                  : () => Navigator.pop(ctx),
+                              child: Text(
+                                'Скасувати',
+                                style: TextStyle(color: OsnovaTheme.sageMuted),
+                              ),
+                            ),
+                            const Spacer(),
+                            _goldPrimaryButton(
+                              icon: Icons.lock_clock_rounded,
+                              label: isClosingShift
+                                  ? 'Закриття...'
+                                  : 'Закрити зміну',
+                              onPressed:
+                                  isClosingShift ? null : handleCloseShift,
+                            ),
+                          ],
+                        ),
+                      ] else
+                        Row(
+                          children: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: Text(
+                                'Закрити',
+                                style: TextStyle(color: OsnovaTheme.sageMuted),
+                              ),
+                            ),
+                            const Spacer(),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: OsnovaTheme.goldBright,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                side: BorderSide(
+                                  color:
+                                      OsnovaTheme.gold.withValues(alpha: 0.45),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: const Icon(Icons.send_rounded, size: 18),
+                              label: const Text(
+                                'Файл у Telegram',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                              onPressed: () async {
+                                await controller.exportReportToTelegram(report);
+                              },
+                            ),
+                            const SizedBox(width: 10),
+                            _goldPrimaryButton(
+                              icon: Icons.print_rounded,
+                              label: 'Друк (Xprinter)',
+                              onPressed: !hasPrinter
+                                  ? null
+                                  : () async {
+                                      final err = await controller
+                                          .printCurrentReceipt();
+                                      onPrintFinished(err);
+                                      if (ctx.mounted) Navigator.pop(ctx);
+                                    },
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   /// 6. Редагування позиції + КОНСТРУКТОР ПОРЯДКУ В СІТЦІ (Drag & Drop)
@@ -2251,6 +2623,7 @@ class PosDialogs {
           ? (product.costPrice / 100).toStringAsFixed(2)
           : '',
     );
+    final reorderScrollCtrl = ScrollController();
 
     final availableCategories =
         controller.categories.where((c) => c != 'Усі').toList();
@@ -2264,174 +2637,169 @@ class PosDialogs {
     int activeTab = 0;
     bool onlySameCategory = true;
 
-    // Копія списку всіх товарів для перетягування
     List<ProductEntity> workingOrder =
         List<ProductEntity>.from(controller.allProducts);
     bool orderChanged = false;
 
     await showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final pCents = MoneyFormatter.parseToKopecks(priceCtrl.text);
-          final cCents = MoneyFormatter.parseToKopecks(costCtrl.text);
-          final margin = pCents > 0 && cCents > 0 ? pCents - cCents : 0;
+      builder: (ctx) => _DialogResourceScope(
+        resources: [nameCtrl, priceCtrl, costCtrl, reorderScrollCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final pCents = MoneyFormatter.parseToKopecks(priceCtrl.text);
+            final cCents = MoneyFormatter.parseToKopecks(costCtrl.text);
+            final margin = pCents > 0 && cCents > 0 ? pCents - cCents : 0;
 
-          final visibleForReorder = onlySameCategory
-              ? workingOrder.where((p) => p.category == category).toList()
-              : workingOrder;
+            final visibleForReorder = onlySameCategory
+                ? workingOrder.where((p) => p.category == category).toList()
+                : workingOrder;
 
-          return Dialog(
-            backgroundColor: OsnovaTheme.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: OsnovaTheme.gold.withValues(alpha: 0.48),
-                width: 1.2,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: activeTab == 0 ? 480 : 560,
-                maxHeight: 620,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _dialogHeader(
-                      icon: activeTab == 0
-                          ? Icons.edit_note_rounded
-                          : Icons.drag_indicator_rounded,
-                      title: activeTab == 0
-                          ? 'РЕДАГУВАННЯ ПОЗИЦІЇ'
-                          : 'КОНСТРУКТОР СІТКИ МЕНЮ',
-                      subtitle: activeTab == 0
-                          ? 'Зміна назви, ціни, категорії або перехід до порядку'
-                          : 'Затисніть та перетягніть картку на потрібне місце',
-                      onClose: () => Navigator.pop(ctx),
-                      trailing: activeTab == 0
-                          ? IconButton(
-                              tooltip: 'Видалити з меню',
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: Colors.redAccent,
-                              ),
-                              onPressed: () async {
-                                await controller.deleteProduct(product.id);
-                                if (ctx.mounted) {
-                                  OsnovaToast.success(
-                                    ctx,
-                                    'Позицію видалено з меню',
-                                    subtitle: product.name,
-                                  );
-                                  Navigator.pop(ctx);
-                                }
-                              },
-                            )
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
+            return _keyboardSafeDialog(
+              context: ctx,
+              maxWidth: activeTab == 0 ? 480 : 560,
+              maxHeight: 620,
+              child: LayoutBuilder(
+                builder: (ctx, boxConstraints) {
+                  final isCompactHeight = boxConstraints.maxHeight < 380;
 
-                    // Перемикач режиму: Параметри / Порядок в сітці
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0A1914),
-                        borderRadius: BorderRadius.circular(13),
-                        border: Border.all(
-                          color: OsnovaTheme.gold.withValues(alpha: 0.28),
-                        ),
+                  final header = _dialogHeader(
+                    icon: activeTab == 0
+                        ? Icons.edit_note_rounded
+                        : Icons.drag_indicator_rounded,
+                    title: activeTab == 0
+                        ? 'РЕДАГУВАННЯ ПОЗИЦІЇ'
+                        : 'КОНСТРУКТОР СІТКИ МЕНЮ',
+                    subtitle: activeTab == 0
+                        ? 'Зміна назви, ціни, категорії або перехід до порядку'
+                        : 'Тягніть за ⋮⋮ для переміщення або скрольте список по картках',
+                    onClose: () => Navigator.pop(ctx),
+                    trailing: activeTab == 0
+                        ? IconButton(
+                            tooltip: 'Видалити з меню',
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.redAccent,
+                            ),
+                            onPressed: () async {
+                              _unfocusAll();
+                              await controller.deleteProduct(product.id);
+                              if (ctx.mounted) {
+                                OsnovaToast.success(
+                                  ctx,
+                                  'Позицію видалено з меню',
+                                  subtitle: product.name,
+                                );
+                                Navigator.pop(ctx);
+                              }
+                            },
+                          )
+                        : null,
+                  );
+
+                  final modeSwitcher = Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A1914),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: OsnovaTheme.gold.withValues(alpha: 0.28),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setDialogState(() => activeTab = 0),
-                              child: Container(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 9),
-                                decoration: BoxDecoration(
-                                  gradient: activeTab == 0
-                                      ? OsnovaTheme.goldGradient
-                                      : null,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.tune_rounded,
-                                      size: 16,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() => activeTab = 0);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              decoration: BoxDecoration(
+                                gradient: activeTab == 0
+                                    ? OsnovaTheme.goldGradient
+                                    : null,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.tune_rounded,
+                                    size: 16,
+                                    color: activeTab == 0
+                                        ? OsnovaTheme.bgDark
+                                        : OsnovaTheme.creamText,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Параметри',
+                                    style: TextStyle(
                                       color: activeTab == 0
                                           ? OsnovaTheme.bgDark
                                           : OsnovaTheme.creamText,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 12.5,
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Параметри',
-                                      style: TextStyle(
-                                        color: activeTab == 0
-                                            ? OsnovaTheme.bgDark
-                                            : OsnovaTheme.creamText,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setDialogState(() => activeTab = 1),
-                              child: Container(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 9),
-                                decoration: BoxDecoration(
-                                  gradient: activeTab == 1
-                                      ? OsnovaTheme.goldGradient
-                                      : null,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.swap_vert_rounded,
-                                      size: 17,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() => activeTab = 1);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              decoration: BoxDecoration(
+                                gradient: activeTab == 1
+                                    ? OsnovaTheme.goldGradient
+                                    : null,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.swap_vert_rounded,
+                                    size: 17,
+                                    color: activeTab == 1
+                                        ? OsnovaTheme.bgDark
+                                        : OsnovaTheme.creamText,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Порядок у сітці',
+                                    style: TextStyle(
                                       color: activeTab == 1
                                           ? OsnovaTheme.bgDark
                                           : OsnovaTheme.creamText,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 12.5,
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Порядок у сітці',
-                                      style: TextStyle(
-                                        color: activeTab == 1
-                                            ? OsnovaTheme.bgDark
-                                            : OsnovaTheme.creamText,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 14),
+                  );
 
-                    if (activeTab == 0) ...[
+                  final paramsForm = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       TextField(
                         controller: nameCtrl,
+                        scrollPadding: const EdgeInsets.only(bottom: 100),
                         style: TextStyle(
                           color: OsnovaTheme.creamText,
                           fontWeight: FontWeight.w700,
@@ -2447,10 +2815,20 @@ class PosDialogs {
                           Expanded(
                             child: TextField(
                               controller: priceCtrl,
+                              scrollPadding: const EdgeInsets.only(bottom: 100),
                               onChanged: (_) => setDialogState(() {}),
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                 decimal: true,
+                              ),
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.,]'),
+                                ),
+                              ],
+                              style: TextStyle(
+                                color: OsnovaTheme.goldBright,
+                                fontWeight: FontWeight.w800,
                               ),
                               decoration: _premiumInput(
                                 label: 'Ціна продажу',
@@ -2462,10 +2840,20 @@ class PosDialogs {
                           Expanded(
                             child: TextField(
                               controller: costCtrl,
+                              scrollPadding: const EdgeInsets.only(bottom: 100),
                               onChanged: (_) => setDialogState(() {}),
                               keyboardType:
                                   const TextInputType.numberWithOptions(
                                 decimal: true,
+                              ),
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.,]'),
+                                ),
+                              ],
+                              style: TextStyle(
+                                color: OsnovaTheme.creamText,
+                                fontWeight: FontWeight.w700,
                               ),
                               decoration: _premiumInput(
                                 label: 'Собівартість',
@@ -2511,245 +2899,326 @@ class PosDialogs {
                             selected: selected,
                             selectedColor: OsnovaTheme.gold,
                             backgroundColor: const Color(0xFF0A1914),
-                            onSelected: (_) =>
-                                setDialogState(() => category = c),
+                            onSelected: (_) {
+                              _unfocusAll();
+                              setDialogState(() => category = c);
+                            },
                           );
                         }).toList(),
                       ),
-                    ] else ...[
-                      // Фільтр області сортування
-                      Row(
-                        children: [
-                          ChoiceChip(
-                            label: Text(
-                              'Категорія «$category»',
-                              style: TextStyle(
-                                color: onlySameCategory
-                                    ? OsnovaTheme.bgDark
-                                    : OsnovaTheme.creamText,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 11.5,
-                              ),
-                            ),
-                            selected: onlySameCategory,
-                            selectedColor: OsnovaTheme.gold,
-                            backgroundColor: const Color(0xFF0A1914),
-                            onSelected: (_) =>
-                                setDialogState(() => onlySameCategory = true),
+                    ],
+                  );
+
+                  final reorderFilterRow = Row(
+                    children: [
+                      ChoiceChip(
+                        label: Text(
+                          'Категорія «$category»',
+                          style: TextStyle(
+                            color: onlySameCategory
+                                ? OsnovaTheme.bgDark
+                                : OsnovaTheme.creamText,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11.5,
                           ),
-                          const SizedBox(width: 8),
-                          ChoiceChip(
-                            label: Text(
-                              'Усе меню (${workingOrder.length})',
-                              style: TextStyle(
-                                color: !onlySameCategory
-                                    ? OsnovaTheme.bgDark
-                                    : OsnovaTheme.creamText,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 11.5,
-                              ),
-                            ),
-                            selected: !onlySameCategory,
-                            selectedColor: OsnovaTheme.gold,
-                            backgroundColor: const Color(0xFF0A1914),
-                            onSelected: (_) =>
-                                setDialogState(() => onlySameCategory = false),
-                          ),
-                        ],
+                        ),
+                        selected: onlySameCategory,
+                        selectedColor: OsnovaTheme.gold,
+                        backgroundColor: const Color(0xFF0A1914),
+                        onSelected: (_) =>
+                            setDialogState(() => onlySameCategory = true),
                       ),
-                      const SizedBox(height: 8),
-                      Expanded(
-                        child: ReorderableListView.builder(
-                          buildDefaultDragHandles: false,
-                          itemCount: visibleForReorder.length,
-                          onReorderItem: (oldIdx, newIdx) {
-                            HapticFeedback.selectionClick();
-                            setDialogState(() {
-                              if (!onlySameCategory) {
-                                final moved = workingOrder.removeAt(oldIdx);
-                                workingOrder.insert(newIdx, moved);
-                              } else {
-                                // Переставляємо всередині категорії зі збереженням глобальних слотів
-                                final catItems =
-                                    List<ProductEntity>.from(visibleForReorder);
-                                final moved = catItems.removeAt(oldIdx);
-                                catItems.insert(newIdx, moved);
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: Text(
+                          'Усе меню (${workingOrder.length})',
+                          style: TextStyle(
+                            color: !onlySameCategory
+                                ? OsnovaTheme.bgDark
+                                : OsnovaTheme.creamText,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                        selected: !onlySameCategory,
+                        selectedColor: OsnovaTheme.gold,
+                        backgroundColor: const Color(0xFF0A1914),
+                        onSelected: (_) =>
+                            setDialogState(() => onlySameCategory = false),
+                      ),
+                    ],
+                  );
 
-                                int ptr = 0;
-                                for (int i = 0; i < workingOrder.length; i++) {
-                                  if (workingOrder[i].category == category) {
-                                    workingOrder[i] = catItems[ptr++];
-                                  }
-                                }
+                  final reorderList = RawScrollbar(
+                    controller: reorderScrollCtrl,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    interactive: true,
+                    thickness: 6,
+                    radius: const Radius.circular(8),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 4,
+                      horizontal: 2,
+                    ),
+                    thumbColor: OsnovaTheme.gold.withValues(alpha: 0.88),
+                    trackColor: OsnovaTheme.bgDeep.withValues(alpha: 0.65),
+                    trackBorderColor: OsnovaTheme.gold.withValues(alpha: 0.25),
+                    child: ReorderableListView.builder(
+                      scrollController: reorderScrollCtrl,
+                      buildDefaultDragHandles: false,
+                      padding: const EdgeInsets.only(right: 14),
+                      itemCount: visibleForReorder.length,
+                      onReorderItem: (oldIdx, newIdx) {
+                        HapticFeedback.selectionClick();
+                        setDialogState(() {
+                          if (!onlySameCategory) {
+                            final moved = workingOrder.removeAt(oldIdx);
+                            workingOrder.insert(newIdx, moved);
+                          } else {
+                            final catItems =
+                                List<ProductEntity>.from(visibleForReorder);
+                            final moved = catItems.removeAt(oldIdx);
+                            catItems.insert(newIdx, moved);
+
+                            int ptr = 0;
+                            for (int i = 0; i < workingOrder.length; i++) {
+                              if (workingOrder[i].category == category) {
+                                workingOrder[i] = catItems[ptr++];
                               }
-                              orderChanged = true;
-                            });
-                          },
-                          itemBuilder: (ctx, idx) {
-                            final item = visibleForReorder[idx];
-                            final isCurrent = item.id == product.id;
+                            }
+                          }
+                          orderChanged = true;
+                        });
+                      },
+                      itemBuilder: (ctx, idx) {
+                        final item = visibleForReorder[idx];
+                        final isCurrent = item.id == product.id;
 
-                            return ReorderableDragStartListener(
-                              key: ValueKey('prod_order_${item.id}'),
-                              index: idx,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 7),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 9,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isCurrent
-                                      ? const Color(0xFF17382C)
-                                      : const Color(0xFF0A1914),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: isCurrent
-                                        ? OsnovaTheme.goldBright
-                                        : OsnovaTheme.gold
-                                            .withValues(alpha: 0.22),
-                                    width: isCurrent ? 1.4 : 1.0,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
+                        return ReorderableDelayedDragStartListener(
+                          key: ValueKey('prod_order_${item.id}'),
+                          index: idx,
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 7),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? const Color(0xFF17382C)
+                                  : const Color(0xFF0A1914),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isCurrent
+                                    ? OsnovaTheme.goldBright
+                                    : OsnovaTheme.gold.withValues(alpha: 0.22),
+                                width: isCurrent ? 1.4 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                ReorderableDragStartListener(
+                                  index: idx,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 6,
+                                    ),
+                                    child: Icon(
                                       Icons.drag_indicator_rounded,
                                       color: isCurrent
                                           ? OsnovaTheme.goldBright
                                           : OsnovaTheme.sageMuted,
-                                      size: 20,
+                                      size: 22,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      width: 26,
-                                      alignment: Alignment.center,
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: OsnovaTheme.gold
-                                            .withValues(alpha: 0.16),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        '${idx + 1}',
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  width: 26,
+                                  alignment: Alignment.center,
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        OsnovaTheme.gold.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '${idx + 1}',
+                                    style: TextStyle(
+                                      color: OsnovaTheme.goldBright,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          color: OsnovaTheme.goldBright,
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 11.5,
+                                          color: isCurrent
+                                              ? Colors.white
+                                              : OsnovaTheme.creamText,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
                                         ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            item.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: isCurrent
-                                                  ? Colors.white
-                                                  : OsnovaTheme.creamText,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 13,
-                                            ),
+                                      if (!onlySameCategory)
+                                        Text(
+                                          item.category,
+                                          style: TextStyle(
+                                            color: OsnovaTheme.sageMuted,
+                                            fontSize: 10.5,
                                           ),
-                                          if (!onlySameCategory)
-                                            Text(
-                                              item.category,
-                                              style: TextStyle(
-                                                color: OsnovaTheme.sageMuted,
-                                                fontSize: 10.5,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      MoneyFormatter.formatShort(item.price),
-                                      style: TextStyle(
-                                        color: OsnovaTheme.goldBright,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ],
+                                        ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            );
-                          },
+                                const SizedBox(width: 8),
+                                Text(
+                                  MoneyFormatter.formatShort(item.price),
+                                  style: TextStyle(
+                                    color: OsnovaTheme.goldBright,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  );
+
+                  final actionButtons = Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () {
+                          _unfocusAll();
+                          Navigator.pop(ctx);
+                        },
+                        child: Text(
+                          'Скасувати',
+                          style: TextStyle(color: OsnovaTheme.sageMuted),
                         ),
                       ),
+                      const SizedBox(width: 10),
+                      _goldPrimaryButton(
+                        icon: Icons.save_rounded,
+                        label: orderChanged && activeTab == 1
+                            ? 'Зберегти порядок'
+                            : 'Зберегти зміни',
+                        onPressed: () async {
+                          final newPrice =
+                              MoneyFormatter.parseToKopecks(priceCtrl.text);
+                          final newCost =
+                              MoneyFormatter.parseToKopecks(costCtrl.text);
+
+                          if (orderChanged) {
+                            await controller.reorderProducts(
+                              workingOrder.map((e) => e.id).toList(),
+                            );
+                          }
+
+                          if (nameCtrl.text.trim().isNotEmpty && newPrice > 0) {
+                            await controller.updateProduct(
+                              id: product.id,
+                              name: nameCtrl.text.trim(),
+                              category: category,
+                              priceKopecks: newPrice,
+                              costPriceKopecks: newCost,
+                            );
+                          }
+
+                          if (ctx.mounted) {
+                            OsnovaToast.success(
+                              ctx,
+                              orderChanged
+                                  ? 'Порядок і параметри збережено'
+                                  : 'Зміни збережено',
+                              subtitle: nameCtrl.text.trim(),
+                            );
+                            Navigator.pop(ctx);
+                          }
+                        },
+                      ),
                     ],
+                  );
 
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                  if (isCompactHeight) {
+                    return SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          header,
+                          const SizedBox(height: 12),
+                          modeSwitcher,
+                          const SizedBox(height: 12),
+                          if (activeTab == 0)
+                            paramsForm
+                          else ...[
+                            reorderFilterRow,
+                            const SizedBox(height: 8),
+                            SizedBox(height: 160, child: reorderList),
+                          ],
+                          const SizedBox(height: 14),
+                          actionButtons,
+                        ],
+                      ),
+                    );
+                  }
+
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Text(
-                            'Скасувати',
-                            style: TextStyle(color: OsnovaTheme.sageMuted),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        _goldPrimaryButton(
-                          icon: Icons.save_rounded,
-                          label: orderChanged && activeTab == 1
-                              ? 'Зберегти порядок'
-                              : 'Зберегти зміни',
-                          onPressed: () async {
-                            final newPrice =
-                                MoneyFormatter.parseToKopecks(priceCtrl.text);
-                            final newCost =
-                                MoneyFormatter.parseToKopecks(costCtrl.text);
-
-                            if (orderChanged) {
-                              await controller.reorderProducts(
-                                workingOrder.map((e) => e.id).toList(),
-                              );
-                            }
-
-                            if (nameCtrl.text.trim().isNotEmpty &&
-                                newPrice > 0) {
-                              await controller.updateProduct(
-                                id: product.id,
-                                name: nameCtrl.text.trim(),
-                                category: category,
-                                priceKopecks: newPrice,
-                                costPriceKopecks: newCost,
-                              );
-                            }
-
-                            if (ctx.mounted) {
-                              OsnovaToast.success(
-                                ctx,
-                                orderChanged
-                                    ? 'Порядок і параметри збережено'
-                                    : 'Зміни збережено',
-                                subtitle: nameCtrl.text.trim(),
-                              );
-                              Navigator.pop(ctx);
-                            }
-                          },
-                        ),
+                        header,
+                        const SizedBox(height: 12),
+                        modeSwitcher,
+                        const SizedBox(height: 14),
+                        if (activeTab == 0)
+                          Flexible(
+                            child: SingleChildScrollView(
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              child: paramsForm,
+                            ),
+                          )
+                        else ...[
+                          reorderFilterRow,
+                          const SizedBox(height: 8),
+                          Expanded(child: reorderList),
+                        ],
+                        const SizedBox(height: 16),
+                        actionButtons,
                       ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+
+    _unfocusAll();
   }
 
   /// 7. Налаштування мережевого термопринтера Xprinter
@@ -2769,43 +3238,40 @@ class PosDialogs {
     if (!context.mounted) return;
     await showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          Future<void> runScan() async {
-            setDialogState(() => isScanning = true);
-            final printers = await controller.discoverPrinters();
-            if (!ctx.mounted) return;
-            setDialogState(() {
-              foundPrinters = printers;
-              isScanning = false;
-              if (selectedIp.isEmpty && printers.isNotEmpty) {
-                selectedIp = printers.first;
-                manualIpCtrl.text = selectedIp;
-              }
-            });
-          }
+      builder: (ctx) => _DialogResourceScope(
+        resources: [manualIpCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> runScan() async {
+              _unfocusAll();
+              setDialogState(() => isScanning = true);
+              final printers = await controller.discoverPrinters();
+              if (!ctx.mounted) return;
+              setDialogState(() {
+                foundPrinters = printers;
+                isScanning = false;
+                if (selectedIp.isEmpty && printers.isNotEmpty) {
+                  selectedIp = printers.first;
+                  manualIpCtrl.text = selectedIp;
+                }
+              });
+            }
 
-          if (!scanStarted) {
-            scanStarted = true;
-            Future.microtask(runScan);
-          }
+            if (!scanStarted) {
+              scanStarted = true;
+              Future.microtask(runScan);
+            }
 
-          final activeIp = manualIpCtrl.text.trim().isNotEmpty
-              ? manualIpCtrl.text.trim()
-              : selectedIp;
+            final activeIp = manualIpCtrl.text.trim().isNotEmpty
+                ? manualIpCtrl.text.trim()
+                : selectedIp;
 
-          return Dialog(
-            backgroundColor: OsnovaTheme.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: OsnovaTheme.gold.withValues(alpha: 0.48),
-                width: 1.2,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 510),
-              child: Padding(
+            return _keyboardSafeDialog(
+              context: ctx,
+              maxWidth: 510,
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -2908,10 +3374,13 @@ class PosDialogs {
                           padding: const EdgeInsets.only(bottom: 8),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(14),
-                            onTap: () => setDialogState(() {
-                              selectedIp = ip;
-                              manualIpCtrl.text = ip;
-                            }),
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() {
+                                selectedIp = ip;
+                                manualIpCtrl.text = ip;
+                              });
+                            },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 180),
                               padding: const EdgeInsets.all(12),
@@ -2982,6 +3451,7 @@ class PosDialogs {
                     const SizedBox(height: 12),
                     TextField(
                       controller: manualIpCtrl,
+                      scrollPadding: const EdgeInsets.only(bottom: 100),
                       onChanged: (v) =>
                           setDialogState(() => selectedIp = v.trim()),
                       style: TextStyle(
@@ -3014,7 +3484,10 @@ class PosDialogs {
                             icon: Icons.receipt_long_rounded,
                             isSelected: is80mm,
                             accentColor: OsnovaTheme.goldBright,
-                            onTap: () => setDialogState(() => is80mm = true),
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() => is80mm = true);
+                            },
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -3025,7 +3498,10 @@ class PosDialogs {
                             icon: Icons.receipt_outlined,
                             isSelected: !is80mm,
                             accentColor: OsnovaTheme.goldBright,
-                            onTap: () => setDialogState(() => is80mm = false),
+                            onTap: () {
+                              _unfocusAll();
+                              setDialogState(() => is80mm = false);
+                            },
                           ),
                         ),
                       ],
@@ -3036,6 +3512,7 @@ class PosDialogs {
                         if (activeIp.isNotEmpty)
                           TextButton(
                             onPressed: () async {
+                              _unfocusAll();
                               await controller.clearPrinterSettings();
                               setDialogState(() {
                                 selectedIp = '';
@@ -3068,6 +3545,7 @@ class PosDialogs {
                           onPressed: activeIp.isEmpty
                               ? null
                               : () async {
+                                  _unfocusAll();
                                   await controller.savePrinterSettings(
                                     ip: activeIp,
                                     is80mm: is80mm,
@@ -3110,10 +3588,12 @@ class PosDialogs {
                   ],
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
+
+    _unfocusAll();
   }
 }

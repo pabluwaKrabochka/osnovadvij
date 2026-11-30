@@ -2,11 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:osnova_pos/features/pos/presentation/pages/purchases_page.dart';
+import 'package:osnova_pos/features/pos/presentation/widgets/matrix_digital_rain_overlay.dart'
+    hide OsnovaThemePickerDialog;
 import 'package:osnova_pos/features/pos/presentation/widgets/oplata24_dialogs.dart';
 import 'package:osnova_pos/features/pos/presentation/widgets/osnova_side_nav.dart';
 import 'package:osnova_pos/features/pos/presentation/widgets/receipt_preview_dialog.dart';
 import '../../../../core/theme/osnova_theme.dart';
-import '../../../../core/utils/money_formatter.dart';
 import '../controllers/pos_controller.dart';
 import '../widgets/abc_analytics_dialog.dart';
 import '../widgets/animated_product_card.dart';
@@ -37,15 +38,6 @@ class _PosPageState extends State<PosPage> {
   @override
   void initState() {
     super.initState();
-    widget.controller.onAutoZReportCompleted = (zReport) {
-      if (!mounted) return;
-      OsnovaToast.success(
-        context,
-        'Автоматичний Z-звіт №${zReport.shiftNumber} (23:50)',
-        subtitle:
-            'Зміну закрито, залишок: ${MoneyFormatter.format(zReport.expectedCashInDrawerCents)}',
-      );
-    };
     if (widget.controller.currentShift == null) {
       widget.controller.initPos();
     }
@@ -55,8 +47,33 @@ class _PosPageState extends State<PosPage> {
   void dispose() {
     _categoryScrollCtrl.dispose();
     _gridScrollCtrl.dispose();
-    widget.controller.onAutoZReportCompleted = null;
     super.dispose();
+  }
+
+  void _unfocusKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  Future<void> _pushScreen(Widget page) async {
+    _unfocusKeyboard();
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => page),
+    );
+    if (!mounted) return;
+    _unfocusKeyboard();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _unfocusKeyboard();
+    });
+  }
+
+  Future<void> _openDialog(Future<void> Function() action) async {
+    _unfocusKeyboard();
+    await action();
+    if (!mounted) return;
+    _unfocusKeyboard();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _unfocusKeyboard();
+    });
   }
 
   void _showPrintStatus(String? error) {
@@ -78,6 +95,7 @@ class _PosPageState extends State<PosPage> {
   }
 
   Future<void> _openAbcAnalytics() async {
+    _unfocusKeyboard();
     final now = DateTime.now();
     final end = DateTime(now.year, now.month, now.day, 23, 59, 59);
     final start = DateTime(now.year, now.month, now.day)
@@ -91,6 +109,7 @@ class _PosPageState extends State<PosPage> {
       onLoadRange: (from, to) =>
           widget.controller.loadAbcAnalyticsRange(from, to),
     );
+    if (mounted) _unfocusKeyboard();
   }
 
   @override
@@ -98,11 +117,16 @@ class _PosPageState extends State<PosPage> {
     final ctrl = widget.controller;
 
     return ListenableBuilder(
-      listenable: Listenable.merge([ctrl, OsnovaTheme.themeNotifier]),
+      listenable: Listenable.merge([
+        ctrl,
+        OsnovaTheme.themeNotifier,
+        OsnovaTheme.fontNotifier,
+      ]),
       builder: (context, _) {
         final filtered = ctrl.filteredProducts;
         final filteredCount = filtered.length;
         final isNeon = OsnovaTheme.isNeon;
+        final palette = OsnovaTheme.current;
 
         final cartQtyMap = <int, int>{
           for (final item in ctrl.cart) item.product.id: item.qty,
@@ -128,840 +152,901 @@ class _PosPageState extends State<PosPage> {
           ),
         );
 
-        return Scaffold(
-          backgroundColor: OsnovaTheme.bgDark,
-          appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(66),
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    OsnovaTheme.bgDeep,
-                    OsnovaTheme.surfaceCard,
+        return FocusScope(
+          autofocus: false,
+          child: Scaffold(
+            backgroundColor: OsnovaTheme.bgDark,
+            resizeToAvoidBottomInset: true,
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(66),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      OsnovaTheme.bgDeep,
+                      OsnovaTheme.surfaceCard,
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
                   ],
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: AppBar(
-                      backgroundColor: Colors.transparent,
-                      elevation: 0,
-                      scrolledUnderElevation: 0,
-                      titleSpacing: 14,
-                      title: Row(
-                        children: [
-                          Flexible(
-                            child: OsnovaBrandLogo(
-                              cashInDrawer: ctrl.currentCashInDrawer,
-                              printerIp: ctrl.connectedPrinterIp,
-                              onEditCashTap: () =>
-                                  PosDialogs.showEditCashDialog(context, ctrl),
-                              onPrinterTap: () =>
-                                  PosDialogs.showPrinterSettingsDialog(
-                                context,
-                                ctrl,
-                                onPrintFinished: _showPrintStatus,
-                              ),
-                              onLogoTap: () {
-                                Navigator.of(context).pushReplacement(
-                                  MaterialPageRoute(
-                                    builder: (_) => IntroPage(controller: ctrl),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: ShapeDecoration(
-                              shape: OsnovaTheme.adaptiveShape(
-                                radius: 20,
-                                bevel: 7,
-                                side: BorderSide(
-                                  color: OsnovaTheme.liveGreen
-                                      .withValues(alpha: isNeon ? 0.75 : 0.45),
-                                ),
-                              ),
-                              color: OsnovaTheme.bgDark.withValues(alpha: 0.78),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 7,
-                                  height: 7,
-                                  decoration: BoxDecoration(
-                                    color: OsnovaTheme.liveGreen,
-                                    shape: BoxShape.circle,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: AppBar(
+                        backgroundColor: Colors.transparent,
+                        elevation: 0,
+                        scrolledUnderElevation: 0,
+                        titleSpacing: 14,
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: OsnovaBrandLogo(
+                                cashInDrawer: ctrl.currentCashInDrawer,
+                                printerIp: ctrl.connectedPrinterIp,
+                                onEditCashTap: () => _openDialog(
+                                  () => PosDialogs.showEditCashDialog(
+                                    context,
+                                    ctrl,
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'ЗМІНА АКТИВНА',
-                                  style: TextStyle(
-                                    color: OsnovaTheme.creamText,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: 1.0,
+                                onPrinterTap: () => _openDialog(
+                                  () => PosDialogs.showPrinterSettingsDialog(
+                                    context,
+                                    ctrl,
+                                    onPrintFinished: _showPrintStatus,
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const _ShiftClockBadge(),
-                        ],
-                      ),
-                      actions: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 4,
-                          ),
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor:
-                                  OsnovaTheme.bgDark.withValues(alpha: 0.68),
-                              foregroundColor: OsnovaTheme.goldBright,
-                              side: BorderSide(
-                                color: OsnovaTheme.gold.withValues(alpha: 0.5),
-                              ),
-                              shape: OsnovaTheme.adaptiveShape(
-                                radius: 12,
-                                bevel: 7,
-                              ),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 11),
-                            ),
-                            onPressed: () =>
-                                PosDialogs.showAddProductDialog(context, ctrl),
-                            icon: Icon(
-                              Icons.add_circle_outline_rounded,
-                              color: OsnovaTheme.goldBright,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              'Позиція',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.5,
+                                onLogoTap: () {
+                                  _unfocusKeyboard();
+                                  Navigator.of(context).pushReplacement(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          IntroPage(controller: ctrl),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
-                          ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: ShapeDecoration(
+                                shape: OsnovaTheme.adaptiveShape(
+                                  radius: 20,
+                                  bevel: 7,
+                                  side: BorderSide(
+                                    color: OsnovaTheme.liveGreen.withValues(
+                                      alpha: isNeon ? 0.75 : 0.45,
+                                    ),
+                                  ),
+                                ),
+                                color:
+                                    OsnovaTheme.bgDark.withValues(alpha: 0.78),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: OsnovaTheme.liveGreen,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'ЗМІНА АКТИВНА',
+                                    style: TextStyle(
+                                      color: OsnovaTheme.creamText,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.0,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const _ShiftClockBadge(),
+                          ],
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 4,
+                        actions: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 4,
+                            ),
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor:
+                                    OsnovaTheme.bgDark.withValues(alpha: 0.68),
+                                foregroundColor: OsnovaTheme.goldBright,
+                                side: BorderSide(
+                                  color:
+                                      OsnovaTheme.gold.withValues(alpha: 0.5),
+                                ),
+                                shape: OsnovaTheme.adaptiveShape(
+                                  radius: 12,
+                                  bevel: 7,
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 11),
+                              ),
+                              onPressed: () => _openDialog(
+                                () => PosDialogs.showAddProductDialog(
+                                  context,
+                                  ctrl,
+                                ),
+                              ),
+                              icon: Icon(
+                                Icons.add_circle_outline_rounded,
+                                color: OsnovaTheme.goldBright,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'Позиція',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
                           ),
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: ctrl.isOplata24Configured
-                                  ? OsnovaTheme.liveGreen
-                                      .withValues(alpha: 0.12)
-                                  : OsnovaTheme.surfaceCard,
-                              foregroundColor: OsnovaTheme.creamText,
-                              side: BorderSide(
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 4,
+                            ),
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: ctrl.isOplata24Configured
+                                    ? OsnovaTheme.liveGreen
+                                        .withValues(alpha: 0.12)
+                                    : OsnovaTheme.surfaceCard,
+                                foregroundColor: OsnovaTheme.creamText,
+                                side: BorderSide(
+                                  color: ctrl.isOplata24Configured
+                                      ? OsnovaTheme.liveGreen
+                                          .withValues(alpha: 0.65)
+                                      : OsnovaTheme.gold
+                                          .withValues(alpha: 0.45),
+                                ),
+                                shape: OsnovaTheme.adaptiveShape(
+                                  radius: 12,
+                                  bevel: 7,
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 11),
+                              ),
+                              onPressed: () => _openDialog(
+                                () => Oplata24Dialogs.showSettingsDialog(
+                                  context,
+                                  ctrl,
+                                ),
+                              ),
+                              icon: Icon(
+                                Icons.phone_android_rounded,
                                 color: ctrl.isOplata24Configured
                                     ? OsnovaTheme.liveGreen
-                                        .withValues(alpha: 0.65)
-                                    : OsnovaTheme.gold.withValues(alpha: 0.45),
+                                    : OsnovaTheme.sageMuted,
+                                size: 18,
                               ),
-                              shape: OsnovaTheme.adaptiveShape(
-                                radius: 12,
-                                bevel: 7,
-                              ),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 11),
-                            ),
-                            onPressed: () =>
-                                Oplata24Dialogs.showSettingsDialog(
-                              context,
-                              ctrl,
-                            ),
-                            icon: Icon(
-                              Icons.phone_android_rounded,
-                              color: ctrl.isOplata24Configured
-                                  ? OsnovaTheme.liveGreen
-                                  : OsnovaTheme.sageMuted,
-                              size: 18,
-                            ),
-                            label: Text(
-                              ctrl.isOplata24Configured
-                                  ? 'Оплата24 ✓'
-                                  : 'Оплата24',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.5,
+                              label: Text(
+                                ctrl.isOplata24Configured
+                                    ? 'Оплата24 ✓'
+                                    : 'Оплата24',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                            horizontal: 6,
-                          ),
-                          child: FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: OsnovaTheme.gold,
-                              foregroundColor: OsnovaTheme.bgDark,
-                              shape: OsnovaTheme.adaptiveShape(
-                                radius: 12,
-                                bevel: 7,
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 10,
+                              horizontal: 6,
+                            ),
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: OsnovaTheme.gold,
+                                foregroundColor: OsnovaTheme.bgDark,
+                                shape: OsnovaTheme.adaptiveShape(
+                                  radius: 12,
+                                  bevel: 7,
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 13),
                               ),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 13),
-                            ),
-                            onPressed: () => PosDialogs.showReportDialog(
-                              context,
-                              ctrl,
-                              isZReport: true,
-                              onPrintFinished: _showPrintStatus,
-                            ),
-                            icon: const Icon(
-                              Icons.lock_clock_rounded,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              'Z-звіт',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 13,
+                              onPressed: () => _openDialog(
+                                () => PosDialogs.showReportDialog(
+                                  context,
+                                  ctrl,
+                                  isZReport: true,
+                                  onPrintFinished: _showPrintStatus,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.lock_clock_rounded,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'Z-звіт',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 13,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    height: isNeon ? 2.0 : 1.5,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          (isNeon ? OsnovaTheme.neonGlow : OsnovaTheme.gold)
-                              .withValues(alpha: 0.65),
-                          OsnovaTheme.goldBright,
-                          (isNeon ? OsnovaTheme.neonGlow : OsnovaTheme.gold)
-                              .withValues(alpha: 0.65),
-                          Colors.transparent,
+                          const SizedBox(width: 8),
                         ],
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          body: SafeArea(
-            top: false,
-            bottom: true,
-            child: Stack(
-              children: [
-                const RepaintBoundary(
-                  child: BotanicalBackground(),
-                ),
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _PosAmbientFramePainter(
-                          palette: OsnovaTheme.current,
+                    Container(
+                      height: isNeon ? 2.0 : 1.5,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            (isNeon ? OsnovaTheme.neonGlow : OsnovaTheme.gold)
+                                .withValues(alpha: 0.65),
+                            OsnovaTheme.goldBright,
+                            (isNeon ? OsnovaTheme.neonGlow : OsnovaTheme.gold)
+                                .withValues(alpha: 0.65),
+                            Colors.transparent,
+                          ],
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+            body: SafeArea(
+              top: false,
+              bottom: true,
+              child: Stack(
+                children: [
+                  const RepaintBoundary(
+                    child: BotanicalBackground(),
                   ),
-                ),
-                ReceiptPrintTemplate(
-                  boundaryKey: ctrl.receiptPrintKey,
-                  data: ctrl.receiptPrintData,
-                  is80mm: ctrl.is80mmPrinter,
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    children: [
-                      // 1. Ліва панель навігації
-                      OsnovaSideNav(
-                        onCashOpsTap: () => CashOperationDialog.show(
-                          context,
-                          onConfirm: ctrl.addCashOperation,
-                        ),
-                        onPurchasesTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => PurchasesPage(),
-                            ),
-                          );
-                        },
-                        onReceiptPreviewTap: () {
-                          ReceiptPreviewDialog.show(
-                            context,
-                            currentCart: ctrl.cart,
-                            paymentMethod: ctrl.paymentMethod,
-                          );
-                        },
-                        onHistoryTap: () =>
-                            PosDialogs.showShiftHistoryDialog(context, ctrl),
-                        onXReportTap: () => PosDialogs.showReportDialog(
-                          context,
-                          ctrl,
-                          isZReport: false,
-                          onPrintFinished: _showPrintStatus,
-                        ),
-                        onAbcTap: _openAbcAnalytics,
-                        onTelegramTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => TelegramEventsPage(),
-                            ),
-                          );
-                        },
-                        onYoutubeTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const YoutubeChannelPage(),
-                            ),
-                          );
-                        },
-                        onThemeTap: () =>
-                            OsnovaThemePickerDialog.show(context, ctrl),
-                        onSettingsTap: () =>
-                            PosDialogs.showPrinterSettingsDialog(
-                          context,
-                          ctrl,
-                          onPrintFinished: _showPrintStatus,
-                        ),
+                  if (OsnovaTheme.hasMatrixRain)
+                    const Positioned.fill(
+                      child: MatrixDigitalRainOverlay(),
+                    ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _PosAmbientFramePainter(palette: palette),
                       ),
-                      const SizedBox(width: 10),
-
-                      // 2. Центральна вітрина категорій і товарів
-                      Expanded(
-                        flex: 65,
-                        child: Container(
-                          decoration: ShapeDecoration(
-                            shape: showcaseShape,
-                            color: OsnovaTheme.bgDark.withValues(alpha: 0.64),
+                    ),
+                  ),
+                  ReceiptPrintTemplate(
+                    boundaryKey: ctrl.receiptPrintKey,
+                    data: ctrl.receiptPrintData,
+                    is80mm: ctrl.is80mmPrinter,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(
+                      children: [
+                        // 1. Ліва панель навігації
+                        OsnovaSideNav(
+                          onCashOpsTap: () => _openDialog(
+                            () => CashOperationDialog.show(
+                              context,
+                              onConfirm: ctrl.addCashOperation,
+                            ),
                           ),
-                          child: ClipPath(
-                            clipper: ShapeBorderClipper(shape: showcaseShape),
-                            child: Column(
-                              children: [
-                                Container(
-                                  height: 62,
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        OsnovaTheme.surfaceCard
-                                            .withValues(alpha: 0.78),
-                                        OsnovaTheme.bgDark
-                                            .withValues(alpha: 0.88),
-                                      ],
-                                    ),
-                                    border: Border(
-                                      bottom: BorderSide(
-                                        color: (isNeon
-                                                ? OsnovaTheme.neonGlow
-                                                : OsnovaTheme.gold)
-                                            .withValues(
-                                          alpha: isNeon ? 0.42 : 0.25,
+                          onPurchasesTap: () => _pushScreen(PurchasesPage()),
+                          onReceiptPreviewTap: () => _openDialog(
+                            () => ReceiptPreviewDialog.show(
+                              context,
+                              currentCart: ctrl.cart,
+                              paymentMethod: ctrl.paymentMethod,
+                              discountCents: ctrl.discountAmount,
+                              discountPercent: ctrl.discountPercent.toDouble(),
+                              finalTotalCents: ctrl.cartTotal,
+                            ),
+                          ),
+                          onHistoryTap: () => _openDialog(
+                            () => PosDialogs.showShiftHistoryDialog(
+                              context,
+                              ctrl,
+                            ),
+                          ),
+                          onXReportTap: () => _openDialog(
+                            () => PosDialogs.showReportDialog(
+                              context,
+                              ctrl,
+                              isZReport: false,
+                              onPrintFinished: _showPrintStatus,
+                            ),
+                          ),
+                          onAbcTap: _openAbcAnalytics,
+                          onTelegramTap: () =>
+                              _pushScreen(TelegramEventsPage()),
+                          onYoutubeTap: () =>
+                              _pushScreen(const YoutubeChannelPage()),
+                          onThemeTap: () => _openDialog(
+                            () => OsnovaThemePickerDialog.show(context, ctrl),
+                          ),
+                          onSettingsTap: () => _openDialog(
+                            () => PosDialogs.showPrinterSettingsDialog(
+                              context,
+                              ctrl,
+                              onPrintFinished: _showPrintStatus,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+
+                        // 2. Центральна вітрина категорій і товарів
+                        Expanded(
+                          flex: 65,
+                          child: Container(
+                            decoration: ShapeDecoration(
+                              shape: showcaseShape,
+                              color: OsnovaTheme.bgDark.withValues(alpha: 0.64),
+                            ),
+                            child: ClipPath(
+                              clipper: ShapeBorderClipper(shape: showcaseShape),
+                              child: Column(
+                                children: [
+                                  Container(
+                                    height: 62,
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          OsnovaTheme.surfaceCard
+                                              .withValues(alpha: 0.78),
+                                          OsnovaTheme.bgDark
+                                              .withValues(alpha: 0.88),
+                                        ],
+                                      ),
+                                      border: Border(
+                                        bottom: BorderSide(
+                                          color: (isNeon
+                                                  ? OsnovaTheme.neonGlow
+                                                  : OsnovaTheme.gold)
+                                              .withValues(
+                                            alpha: isNeon ? 0.42 : 0.25,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  child: Column(
-                                    children: [
-                                      Expanded(
-                                        child: Row(
-                                          children: [
-                                            Expanded(
-                                              child: ListView.separated(
-                                                controller:
-                                                    _categoryScrollCtrl,
-                                                scrollDirection:
-                                                    Axis.horizontal,
-                                                padding:
-                                                    const EdgeInsets.fromLTRB(
-                                                  12,
-                                                  9,
-                                                  8,
-                                                  7,
-                                                ),
-                                                itemCount:
-                                                    ctrl.categories.length,
-                                                separatorBuilder: (_, __) =>
-                                                    const SizedBox(width: 8),
-                                                itemBuilder: (ctx, i) {
-                                                  final cat =
-                                                      ctrl.categories[i];
-                                                  final selected = cat ==
-                                                      ctrl.selectedCategory;
+                                    child: Column(
+                                      children: [
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: ListView.separated(
+                                                  controller:
+                                                      _categoryScrollCtrl,
+                                                  scrollDirection:
+                                                      Axis.horizontal,
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                    12,
+                                                    9,
+                                                    8,
+                                                    7,
+                                                  ),
+                                                  itemCount:
+                                                      ctrl.categories.length,
+                                                  separatorBuilder: (_, __) =>
+                                                      const SizedBox(width: 8),
+                                                  itemBuilder: (ctx, i) {
+                                                    final cat =
+                                                        ctrl.categories[i];
+                                                    final selected = cat ==
+                                                        ctrl.selectedCategory;
 
-                                                  Widget buildCategoryPill({
-                                                    bool isDragging = false,
-                                                    bool isHoveredTarget =
-                                                        false,
-                                                  }) {
-                                                    return Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                        horizontal: 16,
-                                                        vertical: 7,
-                                                      ),
-                                                      decoration: ShapeDecoration(
-                                                        shape: OsnovaTheme
-                                                            .adaptiveShape(
-                                                          radius: 22,
-                                                          bevel: 7,
-                                                          side: BorderSide(
-                                                            color: isHoveredTarget ||
-                                                                    selected
+                                                    Widget buildCategoryPill({
+                                                      bool isDragging = false,
+                                                      bool isHoveredTarget =
+                                                          false,
+                                                    }) {
+                                                      return Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 16,
+                                                          vertical: 7,
+                                                        ),
+                                                        decoration:
+                                                            ShapeDecoration(
+                                                          shape: OsnovaTheme
+                                                              .adaptiveShape(
+                                                            radius: 22,
+                                                            bevel: 7,
+                                                            side: BorderSide(
+                                                              color: isHoveredTarget ||
+                                                                      selected
+                                                                  ? OsnovaTheme
+                                                                      .goldBright
+                                                                  : (isNeon
+                                                                          ? OsnovaTheme
+                                                                              .neonGlow
+                                                                          : OsnovaTheme
+                                                                              .gold)
+                                                                      .withValues(
+                                                                      alpha: isNeon
+                                                                          ? 0.42
+                                                                          : 0.28,
+                                                                    ),
+                                                              width: isHoveredTarget ||
+                                                                      selected
+                                                                  ? 1.5
+                                                                  : 1.0,
+                                                            ),
+                                                          ),
+                                                          gradient: selected
+                                                              ? OsnovaTheme
+                                                                  .goldGradient
+                                                              : null,
+                                                          color: selected
+                                                              ? null
+                                                              : isDragging
+                                                                  ? OsnovaTheme
+                                                                      .gold
+                                                                      .withValues(
+                                                                      alpha:
+                                                                          0.08,
+                                                                    )
+                                                                  : OsnovaTheme
+                                                                      .bgDark
+                                                                      .withValues(
+                                                                      alpha:
+                                                                          0.84,
+                                                                    ),
+                                                        ),
+                                                        alignment:
+                                                            Alignment.center,
+                                                        child: Text(
+                                                          cat,
+                                                          style: TextStyle(
+                                                            color: isDragging
                                                                 ? OsnovaTheme
-                                                                    .goldBright
-                                                                : (isNeon
-                                                                        ? OsnovaTheme
-                                                                            .neonGlow
-                                                                        : OsnovaTheme
-                                                                            .gold)
+                                                                    .sageMuted
                                                                     .withValues(
-                                                                    alpha: isNeon
-                                                                        ? 0.42
-                                                                        : 0.28,
-                                                                  ),
-                                                            width: isHoveredTarget ||
-                                                                    selected
-                                                                ? 1.5
-                                                                : 1.0,
+                                                                    alpha: 0.4,
+                                                                  )
+                                                                : selected
+                                                                    ? OsnovaTheme
+                                                                        .bgDark
+                                                                    : OsnovaTheme
+                                                                        .creamText,
+                                                            fontWeight: selected
+                                                                ? FontWeight
+                                                                    .w900
+                                                                : FontWeight
+                                                                    .w600,
+                                                            fontSize: 13.5,
                                                           ),
                                                         ),
-                                                        gradient: selected
-                                                            ? OsnovaTheme
-                                                                .goldGradient
-                                                            : null,
-                                                        color: selected
-                                                            ? null
-                                                            : isDragging
-                                                                ? OsnovaTheme
-                                                                    .gold
-                                                                    .withValues(
-                                                                    alpha: 0.08,
-                                                                  )
-                                                                : OsnovaTheme
-                                                                    .bgDark
-                                                                    .withValues(
-                                                                    alpha: 0.84,
-                                                                  ),
-                                                      ),
-                                                      alignment:
-                                                          Alignment.center,
-                                                      child: Text(
-                                                        cat,
-                                                        style: TextStyle(
-                                                          color: isDragging
-                                                              ? OsnovaTheme
-                                                                  .sageMuted
-                                                                  .withValues(
-                                                                  alpha: 0.4,
-                                                                )
-                                                              : selected
-                                                                  ? OsnovaTheme
-                                                                      .bgDark
-                                                                  : OsnovaTheme
-                                                                      .creamText,
-                                                          fontWeight: selected
-                                                              ? FontWeight.w900
-                                                              : FontWeight.w600,
-                                                          fontSize: 13.5,
-                                                        ),
-                                                      ),
-                                                    );
-                                                  }
+                                                      );
+                                                    }
 
-                                                  if (cat == 'Усі') {
-                                                    return GestureDetector(
-                                                      onTap: () => ctrl
-                                                          .selectCategory(cat),
-                                                      child:
-                                                          buildCategoryPill(),
-                                                    );
-                                                  }
-
-                                                  return DragTarget<String>(
-                                                    onWillAcceptWithDetails:
-                                                        (details) {
-                                                      final dragged =
-                                                          details.data;
-                                                      if (dragged != cat) {
-                                                        HapticFeedback
-                                                            .selectionClick();
-                                                        ctrl.swapCategories(
-                                                          dragged,
+                                                    if (cat == 'Усі') {
+                                                      return GestureDetector(
+                                                        onTap: () =>
+                                                            ctrl.selectCategory(
                                                           cat,
-                                                        );
-                                                      }
-                                                      return dragged != cat;
-                                                    },
-                                                    builder: (
-                                                      context,
-                                                      candidateData,
-                                                      rejectedData,
-                                                    ) {
-                                                      final isTarget =
-                                                          candidateData
-                                                              .isNotEmpty;
-                                                      return LongPressDraggable<
-                                                          String>(
-                                                        data: cat,
-                                                        delay: const Duration(
-                                                          milliseconds: 240,
                                                         ),
-                                                        axis: Axis.horizontal,
-                                                        onDragStarted: () =>
-                                                            HapticFeedback
-                                                                .mediumImpact(),
-                                                        feedback: Material(
-                                                          color: Colors
-                                                              .transparent,
-                                                          child:
-                                                              Transform.scale(
-                                                            scale: 1.08,
-                                                            child: Container(
-                                                              padding:
-                                                                  const EdgeInsets
-                                                                      .symmetric(
-                                                                horizontal: 18,
-                                                                vertical: 9,
-                                                              ),
-                                                              decoration:
-                                                                  ShapeDecoration(
-                                                                shape: OsnovaTheme
-                                                                    .adaptiveShape(
-                                                                  radius: 22,
-                                                                  bevel: 7,
+                                                        child:
+                                                            buildCategoryPill(),
+                                                      );
+                                                    }
+
+                                                    return DragTarget<String>(
+                                                      onWillAcceptWithDetails:
+                                                          (details) {
+                                                        final dragged =
+                                                            details.data;
+                                                        if (dragged != cat) {
+                                                          HapticFeedback
+                                                              .selectionClick();
+                                                          ctrl.swapCategories(
+                                                            dragged,
+                                                            cat,
+                                                          );
+                                                        }
+                                                        return dragged != cat;
+                                                      },
+                                                      builder: (
+                                                        context,
+                                                        candidateData,
+                                                        rejectedData,
+                                                      ) {
+                                                        final isTarget =
+                                                            candidateData
+                                                                .isNotEmpty;
+                                                        return LongPressDraggable<
+                                                            String>(
+                                                          data: cat,
+                                                          delay: const Duration(
+                                                            milliseconds: 240,
+                                                          ),
+                                                          axis: Axis.horizontal,
+                                                          onDragStarted: () =>
+                                                              HapticFeedback
+                                                                  .mediumImpact(),
+                                                          feedback: Material(
+                                                            color: Colors
+                                                                .transparent,
+                                                            child:
+                                                                Transform.scale(
+                                                              scale: 1.08,
+                                                              child: Container(
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .symmetric(
+                                                                  horizontal:
+                                                                      18,
+                                                                  vertical: 9,
                                                                 ),
-                                                                gradient:
-                                                                    OsnovaTheme
-                                                                        .goldGradient,
-                                                              ),
-                                                              child: Text(
-                                                                cat,
-                                                                style:
-                                                                    TextStyle(
-                                                                  color: OsnovaTheme
-                                                                      .bgDark,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w900,
-                                                                  fontSize: 14,
+                                                                decoration:
+                                                                    ShapeDecoration(
+                                                                  shape: OsnovaTheme
+                                                                      .adaptiveShape(
+                                                                    radius: 22,
+                                                                    bevel: 7,
+                                                                  ),
+                                                                  gradient:
+                                                                      OsnovaTheme
+                                                                          .goldGradient,
+                                                                ),
+                                                                child: Text(
+                                                                  cat,
+                                                                  style:
+                                                                      TextStyle(
+                                                                    color: OsnovaTheme
+                                                                        .bgDark,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w900,
+                                                                    fontSize:
+                                                                        14,
+                                                                  ),
                                                                 ),
                                                               ),
                                                             ),
                                                           ),
-                                                        ),
-                                                        childWhenDragging:
-                                                            buildCategoryPill(
-                                                          isDragging: true,
-                                                        ),
-                                                        child: GestureDetector(
-                                                          onTap: () =>
-                                                              ctrl.selectCategory(
-                                                            cat,
-                                                          ),
-                                                          onDoubleTap: () {
-                                                            HapticFeedback
-                                                                .selectionClick();
-                                                            PosDialogs
-                                                                .showEditCategoryDialog(
-                                                              context,
-                                                              ctrl,
-                                                              cat,
-                                                            );
-                                                          },
-                                                          onSecondaryTap: () {
-                                                            HapticFeedback
-                                                                .selectionClick();
-                                                            PosDialogs
-                                                                .showEditCategoryDialog(
-                                                              context,
-                                                              ctrl,
-                                                              cat,
-                                                            );
-                                                          },
-                                                          child:
+                                                          childWhenDragging:
                                                               buildCategoryPill(
-                                                            isHoveredTarget:
-                                                                isTarget,
+                                                            isDragging: true,
                                                           ),
-                                                        ),
-                                                      );
-                                                    },
-                                                  );
-                                                },
+                                                          child:
+                                                              GestureDetector(
+                                                            onTap: () => ctrl
+                                                                .selectCategory(
+                                                              cat,
+                                                            ),
+                                                            onDoubleTap: () {
+                                                              HapticFeedback
+                                                                  .selectionClick();
+                                                              _openDialog(
+                                                                () => PosDialogs
+                                                                    .showEditCategoryDialog(
+                                                                  context,
+                                                                  ctrl,
+                                                                  cat,
+                                                                ),
+                                                              );
+                                                            },
+                                                            onSecondaryTap: () {
+                                                              HapticFeedback
+                                                                  .selectionClick();
+                                                              _openDialog(
+                                                                () => PosDialogs
+                                                                    .showEditCategoryDialog(
+                                                                  context,
+                                                                  ctrl,
+                                                                  cat,
+                                                                ),
+                                                              );
+                                                            },
+                                                            child:
+                                                                buildCategoryPill(
+                                                              isHoveredTarget:
+                                                                  isTarget,
+                                                            ),
+                                                          ),
+                                                        );
+                                                      },
+                                                    );
+                                                  },
+                                                ),
                                               ),
-                                            ),
-                                            // Кнопка керування категоріями (додати / перейменувати / видалити)
-                                            Tooltip(
-                                              message:
-                                                  'Категорії: додати, перейменувати або видалити',
-                                              child: InkWell(
-                                                borderRadius:
-                                                    BorderRadius.circular(11),
-                                                onTap: () {
-                                                  HapticFeedback
-                                                      .selectionClick();
-                                                  PosDialogs
-                                                      .showManageCategoriesDialog(
-                                                    context,
-                                                    ctrl,
-                                                  );
-                                                },
-                                                child: Container(
-                                                  margin: const EdgeInsets.only(
-                                                    right: 6,
-                                                  ),
-                                                  padding:
-                                                      const EdgeInsets.all(6.5),
-                                                  decoration: ShapeDecoration(
-                                                    shape: OsnovaTheme
-                                                        .adaptiveShape(
-                                                      radius: 11,
-                                                      bevel: 6,
-                                                      side: BorderSide(
-                                                        color: OsnovaTheme.gold
-                                                            .withValues(
-                                                          alpha: 0.42,
+                                              Tooltip(
+                                                message:
+                                                    'Категорії: додати, перейменувати або видалити',
+                                                child: InkWell(
+                                                  borderRadius:
+                                                      BorderRadius.circular(11),
+                                                  onTap: () {
+                                                    HapticFeedback
+                                                        .selectionClick();
+                                                    _openDialog(
+                                                      () => PosDialogs
+                                                          .showManageCategoriesDialog(
+                                                        context,
+                                                        ctrl,
+                                                      ),
+                                                    );
+                                                  },
+                                                  child: Container(
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                      right: 6,
+                                                    ),
+                                                    padding:
+                                                        const EdgeInsets.all(
+                                                      6.5,
+                                                    ),
+                                                    decoration: ShapeDecoration(
+                                                      shape: OsnovaTheme
+                                                          .adaptiveShape(
+                                                        radius: 11,
+                                                        bevel: 6,
+                                                        side: BorderSide(
+                                                          color: OsnovaTheme
+                                                              .gold
+                                                              .withValues(
+                                                            alpha: 0.42,
+                                                          ),
                                                         ),
                                                       ),
+                                                      color: OsnovaTheme.bgDark
+                                                          .withValues(
+                                                        alpha: 0.88,
+                                                      ),
                                                     ),
-                                                    color: OsnovaTheme.bgDark
-                                                        .withValues(
-                                                      alpha: 0.88,
+                                                    child: Icon(
+                                                      Icons.tune_rounded,
+                                                      size: 16,
+                                                      color: OsnovaTheme
+                                                          .goldBright,
                                                     ),
                                                   ),
-                                                  child: Icon(
-                                                    Icons.tune_rounded,
-                                                    size: 16,
+                                                ),
+                                              ),
+                                              Container(
+                                                margin: const EdgeInsets.only(
+                                                  right: 12,
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 10,
+                                                  vertical: 5,
+                                                ),
+                                                decoration: ShapeDecoration(
+                                                  shape:
+                                                      OsnovaTheme.adaptiveShape(
+                                                    radius: 12,
+                                                    bevel: 6,
+                                                    side: BorderSide(
+                                                      color: OsnovaTheme.gold
+                                                          .withValues(
+                                                        alpha: 0.32,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  color: OsnovaTheme.bgDark
+                                                      .withValues(alpha: 0.85),
+                                                ),
+                                                child: Text(
+                                                  '$filteredCount поз.',
+                                                  style: TextStyle(
                                                     color:
                                                         OsnovaTheme.goldBright,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontFeatures: OsnovaTheme
+                                                        .tabularFigures,
                                                   ),
-                                                ),
-                                              ),
-                                            ),
-                                            Container(
-                                              margin: const EdgeInsets.only(
-                                                right: 12,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 5,
-                                              ),
-                                              decoration: ShapeDecoration(
-                                                shape:
-                                                    OsnovaTheme.adaptiveShape(
-                                                  radius: 12,
-                                                  bevel: 6,
-                                                  side: BorderSide(
-                                                    color: OsnovaTheme.gold
-                                                        .withValues(alpha: 0.32),
-                                                  ),
-                                                ),
-                                                color: OsnovaTheme.bgDark
-                                                    .withValues(alpha: 0.85),
-                                              ),
-                                              child: Text(
-                                                '$filteredCount поз.',
-                                                style: TextStyle(
-                                                  color: OsnovaTheme.goldBright,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w800,
-                                                  fontFeatures:
-                                                      OsnovaTheme.tabularFigures,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      _HorizontalGoldSliderBar(
-                                        controller: _categoryScrollCtrl,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Expanded(
-                                  child: filteredCount == 0
-                                      ? Center(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.local_cafe_outlined,
-                                                size: 46,
-                                                color: OsnovaTheme.gold
-                                                    .withValues(alpha: 0.45),
-                                              ),
-                                              const SizedBox(height: 10),
-                                              Text(
-                                                'У цій категорії поки немає позицій',
-                                                style: TextStyle(
-                                                  color: OsnovaTheme.sageMuted,
-                                                  fontSize: 14,
-                                                  fontWeight: FontWeight.w600,
                                                 ),
                                               ),
                                             ],
                                           ),
-                                        )
-                                      : RawScrollbar(
-                                          controller: _gridScrollCtrl,
-                                          thumbVisibility: true,
-                                          trackVisibility: true,
-                                          interactive: true,
-                                          thickness: 5.5,
-                                          radius: const Radius.circular(8),
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 10,
-                                            horizontal: 3,
-                                          ),
-                                          thumbColor: OsnovaTheme.gold
-                                              .withValues(alpha: 0.82),
-                                          trackColor: OsnovaTheme.bgDeep
-                                              .withValues(alpha: 0.65),
-                                          trackBorderColor: OsnovaTheme.gold
-                                              .withValues(alpha: 0.25),
-                                          child: GridView.builder(
-                                            controller: _gridScrollCtrl,
-                                            padding: const EdgeInsets.fromLTRB(
-                                              12,
-                                              12,
-                                              15,
-                                              14,
-                                            ),
-                                            gridDelegate:
-                                                const SliverGridDelegateWithFixedCrossAxisCount(
-                                              crossAxisCount: 3,
-                                              childAspectRatio: 1.18,
-                                              crossAxisSpacing: 11,
-                                              mainAxisSpacing: 11,
-                                            ),
-                                            itemCount: filteredCount,
-                                            itemBuilder: (ctx, i) {
-                                              final p = filtered[i];
-                                              return AnimatedProductCard(
-                                                key: ValueKey(p.id),
-                                                product: p,
-                                                index: i,
-                                                cartQty: cartQtyMap[p.id] ?? 0,
-                                                onTap: () => ctrl.addToCart(p),
-                                                onDecrement: () =>
-                                                    ctrl.decrementProduct(p.id),
-                                                onLongPress: () => PosDialogs
-                                                    .showEditProductDialog(
-                                                  context,
-                                                  ctrl,
-                                                  p,
-                                                ),
-                                              );
-                                            },
-                                          ),
                                         ),
+                                        _HorizontalGoldSliderBar(
+                                          controller: _categoryScrollCtrl,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: filteredCount == 0
+                                        ? Center(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.local_cafe_outlined,
+                                                  size: 46,
+                                                  color: OsnovaTheme.gold
+                                                      .withValues(alpha: 0.45),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                Text(
+                                                  'У цій категорії поки немає позицій',
+                                                  style: TextStyle(
+                                                    color:
+                                                        OsnovaTheme.sageMuted,
+                                                    fontSize: 14,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          )
+                                        : RawScrollbar(
+                                            controller: _gridScrollCtrl,
+                                            thumbVisibility: true,
+                                            trackVisibility: true,
+                                            interactive: true,
+                                            thickness: 5.5,
+                                            radius: const Radius.circular(8),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 10,
+                                              horizontal: 3,
+                                            ),
+                                            thumbColor: OsnovaTheme.gold
+                                                .withValues(alpha: 0.82),
+                                            trackColor: OsnovaTheme.bgDeep
+                                                .withValues(alpha: 0.65),
+                                            trackBorderColor: OsnovaTheme.gold
+                                                .withValues(alpha: 0.25),
+                                            child: GridView.builder(
+                                              controller: _gridScrollCtrl,
+                                              keyboardDismissBehavior:
+                                                  ScrollViewKeyboardDismissBehavior
+                                                      .onDrag,
+                                              padding:
+                                                  const EdgeInsets.fromLTRB(
+                                                12,
+                                                12,
+                                                15,
+                                                14,
+                                              ),
+                                              gridDelegate:
+                                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                                crossAxisCount: 3,
+                                                childAspectRatio: 1.18,
+                                                crossAxisSpacing: 11,
+                                                mainAxisSpacing: 11,
+                                              ),
+                                              itemCount: filteredCount,
+                                              itemBuilder: (ctx, i) {
+                                                final p = filtered[i];
+                                                return AnimatedProductCard(
+                                                  key: ValueKey(p.id),
+                                                  product: p,
+                                                  index: i,
+                                                  cartQty:
+                                                      cartQtyMap[p.id] ?? 0,
+                                                  onTap: () =>
+                                                      ctrl.addToCart(p),
+                                                  onDecrement: () =>
+                                                      ctrl.decrementProduct(
+                                                    p.id,
+                                                  ),
+                                                  onLongPress: () =>
+                                                      _openDialog(
+                                                    () => PosDialogs
+                                                        .showEditProductDialog(
+                                                      context,
+                                                      ctrl,
+                                                      p,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+
+                        // 3. Права панель кошика
+                        Expanded(
+                          flex: 35,
+                          child: Container(
+                            decoration: ShapeDecoration(
+                              shape: cartFrameShape,
+                              shadows: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.42),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
                                 ),
                               ],
                             ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
+                            child: ClipPath(
+                              clipper:
+                                  ShapeBorderClipper(shape: cartFrameShape),
+                              child: CartPanel(
+                                controller: ctrl,
+                                onCheckout: () async {
+                                  _unfocusKeyboard();
+                                  CheckoutResult? result;
 
-                      // 3. Права панель кошика
-                      Expanded(
-                        flex: 35,
-                        child: Container(
-                          decoration: ShapeDecoration(
-                            shape: cartFrameShape,
-                            shadows: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.42),
-                                blurRadius: 16,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: ClipPath(
-                            clipper: ShapeBorderClipper(shape: cartFrameShape),
-                            child: CartPanel(
-                              controller: ctrl,
-                              onCheckout: () async {
-                                CheckoutResult? result;
+                                  if (ctrl.paymentMethod == 'oplata24') {
+                                    if (!ctrl.isOplata24Configured) {
+                                      OsnovaToast.warning(
+                                        context,
+                                        'Спочатку налаштуйте Оплата24',
+                                        subtitle:
+                                            'Вкажіть ключі ПриватБанку та телефон касира',
+                                      );
+                                      await _openDialog(
+                                        () =>
+                                            Oplata24Dialogs.showSettingsDialog(
+                                          context,
+                                          ctrl,
+                                        ),
+                                      );
+                                      return;
+                                    }
 
-                                if (ctrl.paymentMethod == 'oplata24') {
-                                  if (!ctrl.isOplata24Configured) {
-                                    OsnovaToast.warning(
-                                      context,
-                                      'Спочатку налаштуйте Оплата24',
-                                      subtitle:
-                                          'Вкажіть ключі ПриватБанку та телефон касира',
-                                    );
-                                    await Oplata24Dialogs.showSettingsDialog(
+                                    result = await Oplata24Dialogs
+                                        .showPaymentWaitingDialog(
                                       context,
                                       ctrl,
                                     );
-                                    return;
+                                  } else {
+                                    result = await ctrl.checkout();
                                   }
 
-                                  result = await Oplata24Dialogs
-                                      .showPaymentWaitingDialog(
-                                    context,
-                                    ctrl,
-                                  );
-                                } else {
-                                  result = await ctrl.checkout();
-                                }
+                                  if (result == null || !context.mounted) return;
+                                  _unfocusKeyboard();
 
-                                if (result == null || !context.mounted) return;
-
-                                if (result.printed) {
-                                  _showPrintStatus(result.printError);
-                                } else {
-                                  final txSuffix = result.transactionId != null
-                                      ? ' • RRN: ${result.transactionId}'
-                                      : '';
-                                  OsnovaToast.success(
-                                    context,
-                                    'Чек №${result.receiptNum} успішно оплачено',
-                                    subtitle:
-                                        'Код: ${result.receiptCode}$txSuffix',
-                                  );
-                                }
-                              },
+                                  if (result.printed) {
+                                    _showPrintStatus(result.printError);
+                                  } else {
+                                    final txSuffix =
+                                        result.transactionId != null
+                                            ? ' • RRN: ${result.transactionId}'
+                                            : '';
+                                    OsnovaToast.success(
+                                      context,
+                                      'Чек №${result.receiptNum} успішно оплачено',
+                                      subtitle:
+                                          'Код: ${result.receiptCode}$txSuffix',
+                                    );
+                                  }
+                                },
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -970,7 +1055,6 @@ class _PosPageState extends State<PosPage> {
   }
 }
 
-/// Ізольований годинник зміни — оновлюється лише раз на хвилину без перебудови екрана
 class _ShiftClockBadge extends StatefulWidget {
   const _ShiftClockBadge();
 

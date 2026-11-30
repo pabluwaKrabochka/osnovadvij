@@ -28,13 +28,39 @@ class OsnovaPosApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<OsnovaThemeId>(
-      valueListenable: OsnovaTheme.themeNotifier,
-      builder: (context, themeId, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        OsnovaTheme.themeNotifier,
+        OsnovaTheme.fontNotifier,
+      ]),
+      builder: (context, _) {
         return MaterialApp(
           title: 'OSNOVA POS',
           debugShowCheckedModeBanner: false,
-          theme: OsnovaTheme.buildTheme(themeId),
+          theme: OsnovaTheme.buildTheme(),
+          builder: (context, child) {
+            return Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (event) {
+                final currentFocus = FocusManager.instance.primaryFocus;
+                if (currentFocus != null && currentFocus.hasFocus) {
+                  final focusedContext = currentFocus.context;
+                  if (focusedContext != null) {
+                    final renderObject = focusedContext.findRenderObject();
+                    if (renderObject is RenderBox && renderObject.hasSize) {
+                      final topLeft = renderObject.localToGlobal(Offset.zero);
+                      final rect = (topLeft & renderObject.size).inflate(10);
+                      if (rect.contains(event.position)) {
+                        return;
+                      }
+                    }
+                  }
+                  currentFocus.unfocus();
+                }
+              },
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: SplashPage(controller: controller),
         );
       },

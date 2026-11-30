@@ -5,6 +5,32 @@ import '../../../../core/theme/osnova_theme.dart';
 import '../../data/datasources/pos_local_datasource.dart';
 import '../widgets/osnova_toast.dart';
 
+class _DialogResourceScope extends StatefulWidget {
+  final List<ChangeNotifier> resources;
+  final Widget child;
+
+  const _DialogResourceScope({
+    required this.resources,
+    required this.child,
+  });
+
+  @override
+  State<_DialogResourceScope> createState() => _DialogResourceScopeState();
+}
+
+class _DialogResourceScopeState extends State<_DialogResourceScope> {
+  @override
+  void dispose() {
+    for (final resource in widget.resources) {
+      resource.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class TelegramEventsPage extends StatefulWidget {
   const TelegramEventsPage({super.key});
 
@@ -17,7 +43,9 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
   final _db = PosLocalDataSource.instance;
 
   final ScrollController _leftScrollCtrl = ScrollController();
+  final ScrollController _rightCompactScrollCtrl = ScrollController();
   final ScrollController _subsScrollCtrl = ScrollController();
+  final GlobalKey _rightAddSubFormKey = GlobalKey();
 
   // Налаштування бота, групи та особистого ID власника (@Dominusssss)
   late final TextEditingController _tokenCtrl;
@@ -55,6 +83,10 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
     '💵 Потрібен розмін дрібними купюрами в касу',
   ];
 
+  void _unfocusAll() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -84,6 +116,7 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
   @override
   void dispose() {
     _leftScrollCtrl.dispose();
+    _rightCompactScrollCtrl.dispose();
     _subsScrollCtrl.dispose();
     _tokenCtrl.dispose();
     _ownerChatIdCtrl.dispose();
@@ -154,6 +187,7 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
   }
 
   void _saveBotConfig({bool showToast = true}) {
+    _unfocusAll();
     _tg.configure(
       token: _tokenCtrl.text,
       targetChatId: _chatIdCtrl.text,
@@ -234,6 +268,7 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
 
   /// Діалог редагування тегів (напрямків) для вже доданого учасника
   Future<void> _openSubscriberTagsDialog(Map<String, dynamic> sub) async {
+    _unfocusAll();
     final id = sub['id'] as int;
     final subName = sub['name'] as String? ?? '';
     final initialTags = (sub['tags'] as String? ?? '')
@@ -249,107 +284,119 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
       builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            return AlertDialog(
-              backgroundColor: OsnovaTheme.surfaceCard,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(
-                  color: OsnovaTheme.gold.withValues(alpha: 0.45),
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _unfocusAll,
+              child: AlertDialog(
+                backgroundColor: OsnovaTheme.surfaceCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: OsnovaTheme.gold.withValues(alpha: 0.45),
+                  ),
                 ),
-              ),
-              title: Text(
-                'НАПРЯМКИ ДЛЯ $subName',
-                style: TextStyle(
-                  color: OsnovaTheme.goldBright,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 15,
+                title: Text(
+                  'НАПРЯМКИ ДЛЯ $subName',
+                  style: TextStyle(
+                    color: OsnovaTheme.goldBright,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                  ),
                 ),
-              ),
-              content: SizedBox(
-                width: 400,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Оберіть хоча б один напрямок, за яким тегати учасника:',
-                      style: TextStyle(
-                        color: OsnovaTheme.sageMuted,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: allTags.map((tag) {
-                        final active = editedTags.contains(tag);
-                        return FilterChip(
-                          label: Text(tag, style: const TextStyle(fontSize: 12)),
-                          selected: active,
-                          selectedColor: OsnovaTheme.gold,
-                          backgroundColor: OsnovaTheme.bgDark,
-                          labelStyle: TextStyle(
-                            color: active
-                                ? OsnovaTheme.bgDark
-                                : OsnovaTheme.creamText,
-                            fontWeight: FontWeight.w700,
+                content: SizedBox(
+                  width: 400,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Оберіть хоча б один напрямок, за яким тегати учасника:',
+                          style: TextStyle(
+                            color: OsnovaTheme.sageMuted,
+                            fontSize: 12.5,
                           ),
-                          onSelected: (val) {
-                            setDialogState(() {
-                              if (val) {
-                                editedTags.add(tag);
-                              } else {
-                                editedTags.remove(tag);
-                              }
-                            });
-                          },
-                        );
-                      }).toList(),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: allTags.map((tag) {
+                            final active = editedTags.contains(tag);
+                            return FilterChip(
+                              label: Text(
+                                tag,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: active,
+                              selectedColor: OsnovaTheme.gold,
+                              backgroundColor: OsnovaTheme.bgDark,
+                              labelStyle: TextStyle(
+                                color: active
+                                    ? OsnovaTheme.bgDark
+                                    : OsnovaTheme.creamText,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              onSelected: (val) {
+                                setDialogState(() {
+                                  if (val) {
+                                    editedTags.add(tag);
+                                  } else {
+                                    editedTags.remove(tag);
+                                  }
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Скасувати'),
-                ),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: editedTags.isEmpty
-                        ? OsnovaTheme.surfaceElevated
-                        : OsnovaTheme.gold,
-                    foregroundColor: editedTags.isEmpty
-                        ? OsnovaTheme.sageMuted
-                        : OsnovaTheme.bgDark,
                   ),
-                  onPressed: () async {
-                    if (editedTags.isEmpty) {
-                      OsnovaToast.warning(
-                        context,
-                        'Оберіть хоча б один напрямок',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogCtx),
+                    child: const Text('Скасувати'),
+                  ),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: editedTags.isEmpty
+                          ? OsnovaTheme.surfaceElevated
+                          : OsnovaTheme.gold,
+                      foregroundColor: editedTags.isEmpty
+                          ? OsnovaTheme.sageMuted
+                          : OsnovaTheme.bgDark,
+                    ),
+                    onPressed: () async {
+                      if (editedTags.isEmpty) {
+                        OsnovaToast.warning(
+                          context,
+                          'Оберіть хоча б один напрямок',
+                        );
+                        return;
+                      }
+                      await _db.updateTgSubscriberTags(
+                        id: id,
+                        tags: editedTags.toList(),
                       );
-                      return;
-                    }
-                    await _db.updateTgSubscriberTags(
-                      id: id,
-                      tags: editedTags.toList(),
-                    );
-                    final subs = await _db.getTgSubscribers();
-                    if (!mounted) return;
-                    setState(() => _subscribers = subs);
-                    _selectSubscribersForSelectedCategory(showToast: false);
-                    if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                    OsnovaToast.success(context, 'Напрямки учасника оновлено');
-                  },
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: const Text(
-                    'Зберегти',
-                    style: TextStyle(fontWeight: FontWeight.w900),
+                      final subs = await _db.getTgSubscribers();
+                      if (!mounted) return;
+                      setState(() => _subscribers = subs);
+                      _selectSubscribersForSelectedCategory(showToast: false);
+                      if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                      OsnovaToast.success(
+                        context,
+                        'Напрямки учасника оновлено',
+                      );
+                    },
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text(
+                      'Зберегти',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
           },
         );
@@ -358,7 +405,10 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
   }
 
   /// Діалог створення або редагування категорії (напрямку) та її гілки (топіку)
-  Future<void> _openCategoryEditorDialog({Map<String, dynamic>? existing}) async {
+  Future<void> _openCategoryEditorDialog({
+    Map<String, dynamic>? existing,
+  }) async {
+    _unfocusAll();
     final nameCtrl = TextEditingController(
       text: existing != null ? (existing['name'] as String? ?? '') : '',
     );
@@ -374,221 +424,328 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
     await showDialog<void>(
       context: context,
       builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              backgroundColor: OsnovaTheme.surfaceCard,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(
-                  color: OsnovaTheme.gold.withValues(alpha: 0.45),
-                ),
-              ),
-              title: Text(
-                existing != null
-                    ? 'РЕДАГУВАННЯ НАПРЯМКУ ТА ГІЛКИ'
-                    : 'НОВИЙ НАПРЯМОК ПОДІЙ',
-                style: TextStyle(
-                  color: OsnovaTheme.goldBright,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 15,
-                ),
-              ),
-              content: SizedBox(
-                width: 460,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      style: TextStyle(
-                        color: OsnovaTheme.creamText,
-                        fontWeight: FontWeight.w700,
+        return _DialogResourceScope(
+          resources: [nameCtrl, topicCtrl],
+          child: StatefulBuilder(
+            builder: (ctx, setDialogState) {
+              final media = MediaQuery.of(ctx);
+              final keyboardBottom = media.viewInsets.bottom;
+              final availableHeight =
+                  (media.size.height - keyboardBottom - 24).clamp(240.0, 560.0);
+
+              return AnimatedPadding(
+                padding: EdgeInsets.only(bottom: keyboardBottom),
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                child: MediaQuery.removeViewInsets(
+                  removeBottom: true,
+                  context: ctx,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _unfocusAll,
+                    child: Dialog(
+                      insetPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
                       ),
-                      decoration: InputDecoration(
-                        labelText: 'Назва напрямку (як на кнопці)',
-                        hintText:
-                            'Напр. Мафія, Літературний клуб, Speaking club...',
-                        filled: true,
-                        fillColor: OsnovaTheme.bgDark,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                      backgroundColor: OsnovaTheme.surfaceCard,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        side: BorderSide(
+                          color: OsnovaTheme.gold.withValues(alpha: 0.45),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: topicCtrl,
-                            onChanged: (val) {
-                              final parsed = _parseAnyTopicLink(val);
-                              if (parsed.chatId != null &&
-                                  _chatIdCtrl.text.trim().isEmpty) {
-                                _chatIdCtrl.text = parsed.chatId!;
-                              }
-                              if (parsed.topicId != null &&
-                                  val.contains('t.me/')) {
-                                topicCtrl.text = '${parsed.topicId}';
-                                topicCtrl.selection = TextSelection.collapsed(
-                                  offset: topicCtrl.text.length,
-                                );
-                                setDialogState(() {
-                                  detectedHint =
-                                      'Розпізнано ID гілки: #${parsed.topicId}';
-                                });
-                              }
-                            },
-                            style: TextStyle(
-                              color: OsnovaTheme.creamText,
-                              fontSize: 13,
-                            ),
-                            decoration: InputDecoration(
-                              labelText: 'ID гілки або посилання t.me/c/...',
-                              hintText: 'Пусто = # General',
-                              filled: true,
-                              fillColor: OsnovaTheme.bgDark,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: 480,
+                          maxHeight: availableHeight,
+                        ),
+                        child: SingleChildScrollView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      existing != null
+                                          ? 'РЕДАГУВАННЯ НАПРЯМКУ ТА ГІЛКИ'
+                                          : 'НОВИЙ НАПРЯМОК ПОДІЙ',
+                                      style: TextStyle(
+                                        color: OsnovaTheme.goldBright,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      _unfocusAll();
+                                      Navigator.pop(dialogCtx);
+                                    },
+                                    icon: Icon(
+                                      Icons.close_rounded,
+                                      color: OsnovaTheme.sageMuted,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
+                              const SizedBox(height: 14),
+                              TextField(
+                                controller: nameCtrl,
+                                scrollPadding:
+                                    const EdgeInsets.only(bottom: 100),
+                                style: TextStyle(
+                                  color: OsnovaTheme.creamText,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: 'Назва напрямку (як на кнопці)',
+                                  hintText:
+                                      'Напр. Мафія, Літературний клуб, Speaking club...',
+                                  filled: true,
+                                  fillColor: OsnovaTheme.bgDark,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: topicCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 100),
+                                      onChanged: (val) {
+                                        final parsed = _parseAnyTopicLink(val);
+                                        if (parsed.chatId != null &&
+                                            _chatIdCtrl.text.trim().isEmpty) {
+                                          _chatIdCtrl.text = parsed.chatId!;
+                                        }
+                                        if (parsed.topicId != null &&
+                                            val.contains('t.me/')) {
+                                          topicCtrl.text = '${parsed.topicId}';
+                                          topicCtrl.selection =
+                                              TextSelection.collapsed(
+                                            offset: topicCtrl.text.length,
+                                          );
+                                          setDialogState(() {
+                                            detectedHint =
+                                                'Розпізнано ID гілки: #${parsed.topicId}';
+                                          });
+                                        }
+                                      },
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                        fontSize: 13,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            'ID гілки або посилання t.me/c/...',
+                                        hintText: 'Пусто = # General',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: detectingTopic
+                                        ? null
+                                        : () async {
+                                            _unfocusAll();
+                                            setDialogState(
+                                              () => detectingTopic = true,
+                                            );
+                                            final res = await _tg
+                                                .detectChatIdFromUpdates(
+                                              _tokenCtrl.text,
+                                            );
+                                            if (!ctx.mounted) return;
+                                            setDialogState(() {
+                                              detectingTopic = false;
+                                              if (res.ok) {
+                                                if (res.chatId != null &&
+                                                    _chatIdCtrl.text
+                                                        .trim()
+                                                        .isEmpty) {
+                                                  _chatIdCtrl.text =
+                                                      res.chatId!;
+                                                }
+                                                if (res.topicId != null) {
+                                                  topicCtrl.text =
+                                                      '${res.topicId}';
+                                                  detectedHint =
+                                                      'Зловлено: ${res.topicName ?? 'Гілка'} (#${res.topicId})';
+                                                } else {
+                                                  topicCtrl.clear();
+                                                  detectedHint =
+                                                      'Останнє повідомлення було в # General';
+                                                }
+                                              } else {
+                                                detectedHint = res.error;
+                                              }
+                                            });
+                                          },
+                                    icon: const Icon(
+                                      Icons.radar_rounded,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      detectingTopic ? '...' : 'Зловити з ТГ',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                detectedHint ??
+                                    'Як прив\'язати гілку: зайдіть у потрібну гілку в «OSNOVA ЧАТ», скопіюйте посилання на гілку/повідомлення і вставте сюди (або напишіть там /start і натисніть «Зловити з ТГ»).',
+                                style: TextStyle(
+                                  color: detectedHint != null
+                                      ? OsnovaTheme.goldBright
+                                      : OsnovaTheme.sageMuted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  if (existing != null) ...[
+                                    TextButton.icon(
+                                      onPressed: () async {
+                                        _unfocusAll();
+                                        final id = existing['id'] as int;
+                                        await _db.deleteTgEventCategory(id);
+                                        final updated =
+                                            await _db.getTgEventCategories();
+                                        if (!mounted) return;
+                                        setState(() {
+                                          _categories = updated;
+                                          if (_selectedCategoryId == id) {
+                                            _selectedCategoryId =
+                                                _categories.isNotEmpty
+                                                    ? _categories.first['id']
+                                                        as int
+                                                    : null;
+                                          }
+                                        });
+                                        if (dialogCtx.mounted) {
+                                          Navigator.pop(dialogCtx);
+                                        }
+                                        OsnovaToast.success(
+                                          context,
+                                          'Напрямок видалено',
+                                        );
+                                      },
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.redAccent,
+                                        size: 18,
+                                      ),
+                                      label: const Text(
+                                        'Видалити',
+                                        style:
+                                            TextStyle(color: Colors.redAccent),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                  ],
+                                  TextButton(
+                                    onPressed: () {
+                                      _unfocusAll();
+                                      Navigator.pop(dialogCtx);
+                                    },
+                                    child: const Text('Скасувати'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: OsnovaTheme.gold,
+                                      foregroundColor: OsnovaTheme.bgDark,
+                                    ),
+                                    onPressed: () async {
+                                      _unfocusAll();
+                                      final newName = nameCtrl.text.trim();
+                                      if (newName.isEmpty) return;
+
+                                      final parsed =
+                                          _parseAnyTopicLink(topicCtrl.text);
+                                      final savedId =
+                                          await _db.saveTgEventCategory(
+                                        id: existing?['id'] as int?,
+                                        name: newName,
+                                        topicId: parsed.topicId,
+                                      );
+
+                                      final updated =
+                                          await _db.getTgEventCategories();
+                                      if (!mounted) return;
+                                      setState(() {
+                                        _categories = updated;
+                                        _selectedCategoryId = savedId;
+                                      });
+                                      _selectSubscribersForSelectedCategory(
+                                        showToast: false,
+                                      );
+
+                                      if (dialogCtx.mounted) {
+                                        Navigator.pop(dialogCtx);
+                                      }
+                                      OsnovaToast.success(
+                                        context,
+                                        existing != null
+                                            ? 'Напрямок оновлено'
+                                            : 'Новий напрямок додано',
+                                        subtitle: parsed.topicId != null
+                                            ? '$newName → гілка #${parsed.topicId}'
+                                            : '$newName → # General',
+                                      );
+                                    },
+                                    icon: const Icon(
+                                      Icons.check_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text(
+                                      'Зберегти',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        OutlinedButton.icon(
-                          onPressed: detectingTopic
-                              ? null
-                              : () async {
-                                  setDialogState(() => detectingTopic = true);
-                                  final res = await _tg.detectChatIdFromUpdates(
-                                    _tokenCtrl.text,
-                                  );
-                                  if (!ctx.mounted) return;
-                                  setDialogState(() {
-                                    detectingTopic = false;
-                                    if (res.ok) {
-                                      if (res.chatId != null &&
-                                          _chatIdCtrl.text.trim().isEmpty) {
-                                        _chatIdCtrl.text = res.chatId!;
-                                      }
-                                      if (res.topicId != null) {
-                                        topicCtrl.text = '${res.topicId}';
-                                        detectedHint =
-                                            'Зловлено: ${res.topicName ?? 'Гілка'} (#${res.topicId})';
-                                      } else {
-                                        topicCtrl.clear();
-                                        detectedHint =
-                                            'Останнє повідомлення було в # General';
-                                      }
-                                    } else {
-                                      detectedHint = res.error;
-                                    }
-                                  });
-                                },
-                          icon: const Icon(Icons.radar_rounded, size: 18),
-                          label: Text(detectingTopic ? '...' : 'Зловити з ТГ'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      detectedHint ??
-                          'Як прив\'язати гілку: зайдіть у потрібну гілку в «OSNOVA ЧАТ», скопіюйте посилання на гілку/повідомлення і вставте сюди (або напишіть там /start і натисніть «Зловити з ТГ»).',
-                      style: TextStyle(
-                        color: detectedHint != null
-                            ? OsnovaTheme.goldBright
-                            : OsnovaTheme.sageMuted,
-                        fontSize: 11.5,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              actions: [
-                if (existing != null)
-                  TextButton.icon(
-                    onPressed: () async {
-                      final id = existing['id'] as int;
-                      await _db.deleteTgEventCategory(id);
-                      final updated = await _db.getTgEventCategories();
-                      if (!mounted) return;
-                      setState(() {
-                        _categories = updated;
-                        if (_selectedCategoryId == id) {
-                          _selectedCategoryId = _categories.isNotEmpty
-                              ? _categories.first['id'] as int
-                              : null;
-                        }
-                      });
-                      if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                      OsnovaToast.success(context, 'Напрямок видалено');
-                    },
-                    icon: const Icon(
-                      Icons.delete_outline,
-                      color: Colors.redAccent,
-                      size: 18,
-                    ),
-                    label: const Text(
-                      'Видалити',
-                      style: TextStyle(color: Colors.redAccent),
-                    ),
-                  ),
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Скасувати'),
-                ),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: OsnovaTheme.gold,
-                    foregroundColor: OsnovaTheme.bgDark,
-                  ),
-                  onPressed: () async {
-                    final newName = nameCtrl.text.trim();
-                    if (newName.isEmpty) return;
-
-                    final parsed = _parseAnyTopicLink(topicCtrl.text);
-                    final savedId = await _db.saveTgEventCategory(
-                      id: existing?['id'] as int?,
-                      name: newName,
-                      topicId: parsed.topicId,
-                    );
-
-                    final updated = await _db.getTgEventCategories();
-                    if (!mounted) return;
-                    setState(() {
-                      _categories = updated;
-                      _selectedCategoryId = savedId;
-                    });
-                    _selectSubscribersForSelectedCategory(showToast: false);
-
-                    if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                    OsnovaToast.success(
-                      context,
-                      existing != null
-                          ? 'Напрямок оновлено'
-                          : 'Новий напрямок додано',
-                      subtitle: parsed.topicId != null
-                          ? '$newName → гілка #${parsed.topicId}'
-                          : '$newName → # General',
-                    );
-                  },
-                  icon: const Icon(Icons.check_rounded, size: 18),
-                  label: const Text(
-                    'Зберегти',
-                    style: TextStyle(fontWeight: FontWeight.w900),
                   ),
                 ),
-              ],
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
+
+    _unfocusAll();
   }
 
   Future<void> _detectOwnerId() async {
+    _unfocusAll();
     setState(() => _detectingOwnerId = true);
     final res = await _tg.detectOwnerChatIdFromUpdates(
       _tokenCtrl.text,
@@ -615,6 +772,7 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
   }
 
   Future<void> _detectChatId() async {
+    _unfocusAll();
     setState(() => _detectingChatId = true);
     final res = await _tg.detectChatIdFromUpdates(_tokenCtrl.text);
     if (!mounted) return;
@@ -638,6 +796,7 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
   }
 
   Future<void> _addSubscriber() async {
+    _unfocusAll();
     final name = _subNameCtrl.text.trim();
     final username = _subUsernameCtrl.text.trim();
     if (name.isEmpty || username.isEmpty) {
@@ -841,6 +1000,7 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
                   color: OsnovaTheme.goldBright,
                 ),
                 onPressed: () {
+                  _unfocusAll();
                   final plain = _tg.buildEventPlainText(
                     category: _activeCategoryName,
                     title: titleText,
@@ -963,6 +1123,274 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
     final availableTags = _allAvailableTags;
     final hasNewSubTags = _newSubTags.isNotEmpty;
 
+    final rightTopControls = Column(
+      key: _rightAddSubFormKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _subNameCtrl,
+                scrollPadding: const EdgeInsets.only(bottom: 120),
+                style: TextStyle(
+                  color: OsnovaTheme.creamText,
+                  fontSize: 13,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Ім\'я (напр. Андрій)',
+                  filled: true,
+                  fillColor: OsnovaTheme.bgDark,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _subUsernameCtrl,
+                scrollPadding: const EdgeInsets.only(bottom: 120),
+                style: TextStyle(
+                  color: OsnovaTheme.creamText,
+                  fontSize: 13,
+                ),
+                decoration: InputDecoration(
+                  labelText: '@username в ТГ',
+                  filled: true,
+                  fillColor: OsnovaTheme.bgDark,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              hasNewSubTags
+                  ? 'Обрані інтереси (${_newSubTags.length}):'
+                  : 'Оберіть хоча б 1 напрямок (обов\'язково):',
+              style: TextStyle(
+                color: hasNewSubTags
+                    ? OsnovaTheme.sageMuted
+                    : Colors.amberAccent,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: availableTags.map((tag) {
+            final active = _newSubTags.contains(tag);
+            return FilterChip(
+              label: Text(
+                tag,
+                style: const TextStyle(fontSize: 11),
+              ),
+              selected: active,
+              selectedColor: OsnovaTheme.gold,
+              backgroundColor: OsnovaTheme.bgDark,
+              labelStyle: TextStyle(
+                color: active ? OsnovaTheme.bgDark : OsnovaTheme.creamText,
+                fontWeight: FontWeight.w700,
+              ),
+              onSelected: (val) {
+                _unfocusAll();
+                setState(() {
+                  if (val) {
+                    _newSubTags.add(tag);
+                  } else {
+                    _newSubTags.remove(tag);
+                  }
+                });
+              },
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: hasNewSubTags
+                ? OsnovaTheme.gold
+                : OsnovaTheme.surfaceElevated,
+            foregroundColor:
+                hasNewSubTags ? OsnovaTheme.bgDark : OsnovaTheme.sageMuted,
+          ),
+          onPressed: _addSubscriber,
+          icon: const Icon(
+            Icons.person_add_alt_1_rounded,
+            size: 18,
+          ),
+          label: Text(
+            hasNewSubTags
+                ? 'Додати людину в базу'
+                : 'Оберіть напрямок вище',
+            style: const TextStyle(fontWeight: FontWeight.w900),
+          ),
+        ),
+        const Divider(height: 20),
+        Row(
+          children: [
+            Flexible(
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  _unfocusAll();
+                  _selectSubscribersForSelectedCategory(
+                    showToast: true,
+                  );
+                },
+                icon: const Icon(
+                  Icons.filter_alt_rounded,
+                  size: 15,
+                ),
+                label: Text(
+                  'Обрати: $_activeCategoryName',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            TextButton(
+              onPressed: () {
+                _unfocusAll();
+                setState(() {
+                  if (_selectedSubscriberIds.length == _subscribers.length) {
+                    _selectedSubscriberIds.clear();
+                  } else {
+                    _selectedSubscriberIds.addAll(
+                      _subscribers.map((e) => e['id'] as int),
+                    );
+                  }
+                });
+              },
+              child: const Text(
+                'Всі / Зняти',
+                style: TextStyle(fontSize: 11.5),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+
+    final subscribersListWidget = _subscribers.isEmpty
+        ? Center(
+            child: Text(
+              'Додайте постійних гостей та команду з @username,\nщоб тегати їх у вибраній гілці «OSNOVA ЧАТ».',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: OsnovaTheme.sageMuted,
+                fontSize: 12.5,
+              ),
+            ),
+          )
+        : _buildSideScrollbar(
+            controller: _subsScrollCtrl,
+            child: ListView.separated(
+              controller: _subsScrollCtrl,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.only(right: 10),
+              itemCount: _subscribers.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 6),
+              itemBuilder: (_, i) {
+                final sub = _subscribers[i];
+                final id = sub['id'] as int;
+                final isChecked = _selectedSubscriberIds.contains(id);
+                final tags = (sub['tags'] as String? ?? '')
+                    .split(',')
+                    .where((t) => t.trim().isNotEmpty)
+                    .join(' • ');
+
+                return Material(
+                  type: MaterialType.transparency,
+                  child: CheckboxListTile(
+                    value: isChecked,
+                    activeColor: OsnovaTheme.gold,
+                    checkColor: OsnovaTheme.bgDark,
+                    tileColor: OsnovaTheme.bgDark,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    onChanged: (val) {
+                      _unfocusAll();
+                      setState(() {
+                        if (val == true) {
+                          _selectedSubscriberIds.add(id);
+                        } else {
+                          _selectedSubscriberIds.remove(id);
+                        }
+                      });
+                    },
+                    title: Text(
+                      '${sub['name']} (${sub['username']})',
+                      style: TextStyle(
+                        color: OsnovaTheme.creamText,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
+                      ),
+                    ),
+                    subtitle: Text(
+                      tags.isNotEmpty
+                          ? tags
+                          : '⚠ Напрямок не вказано (натисніть олівець)',
+                      style: TextStyle(
+                        color: tags.isNotEmpty
+                            ? OsnovaTheme.goldBright
+                            : Colors.amberAccent,
+                        fontSize: 11,
+                      ),
+                    ),
+                    secondary: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Змінити напрямки',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            color: OsnovaTheme.goldBright,
+                            size: 18,
+                          ),
+                          onPressed: () => _openSubscriberTagsDialog(sub),
+                        ),
+                        IconButton(
+                          tooltip: 'Видалити з бази',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: Colors.redAccent,
+                            size: 18,
+                          ),
+                          onPressed: () async {
+                            _unfocusAll();
+                            await _db.deleteTgSubscriber(id);
+                            _selectedSubscriberIds.remove(id);
+                            final subs = await _db.getTgSubscribers();
+                            if (!mounted) return;
+                            setState(() => _subscribers = subs);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+
     return Scaffold(
       backgroundColor: OsnovaTheme.bgDark,
       appBar: AppBar(
@@ -994,708 +1422,521 @@ class _TelegramEventsPageState extends State<TelegramEventsPage> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ЛІВА КОЛОНКА з видимим скролбаром
-            Expanded(
-              flex: 57,
-              child: _buildSideScrollbar(
-                controller: _leftScrollCtrl,
-                child: SingleChildScrollView(
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _unfocusAll,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ЛІВА КОЛОНКА з видимим скролбаром
+              Expanded(
+                flex: 57,
+                child: _buildSideScrollbar(
                   controller: _leftScrollCtrl,
-                  padding: const EdgeInsets.only(right: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Картка 1: Підключення бота, власника (@Dominusssss) та групи OSNOVA ЧАТ
-                      _sectionCard(
-                        title:
-                            '1. ПІДКЛЮЧЕННЯ БОТА, ВЛАСНИКА (@Dominusssss) ТА ГРУПИ',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 6,
-                                  child: TextField(
-                                    controller: _tokenCtrl,
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
-                                      fontSize: 13,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: 'HTTP API Token (@BotFather)',
-                                      hintText: '781234:AAH...',
-                                      filled: true,
-                                      fillColor: OsnovaTheme.bgDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                  child: SingleChildScrollView(
+                    controller: _leftScrollCtrl,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.only(right: 10, bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Картка 1: Підключення бота, власника (@Dominusssss) та групи OSNOVA ЧАТ
+                        _sectionCard(
+                          title:
+                              '1. ПІДКЛЮЧЕННЯ БОТА, ВЛАСНИКА (@Dominusssss) ТА ГРУПИ',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 6,
+                                    child: TextField(
+                                      controller: _tokenCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 120),
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                        fontSize: 13,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            'HTTP API Token (@BotFather)',
+                                        hintText: '781234:AAH...',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 4,
-                                  child: TextField(
-                                    controller: _ownerChatIdCtrl,
-                                    keyboardType: TextInputType.number,
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
-                                      fontSize: 13,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: 'Особистий ID (@Dominusssss)',
-                                      hintText: 'Цифровий ID для ЛС',
-                                      filled: true,
-                                      fillColor: OsnovaTheme.bgDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    flex: 4,
+                                    child: TextField(
+                                      controller: _ownerChatIdCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 120),
+                                      keyboardType: TextInputType.number,
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                        fontSize: 13,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            'Особистий ID (@Dominusssss)',
+                                        hintText: 'Цифровий ID для ЛС',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                OutlinedButton.icon(
-                                  onPressed: _detectingOwnerId
-                                      ? null
-                                      : _detectOwnerId,
-                                  icon: const Icon(
-                                    Icons.person_search_rounded,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    _detectingOwnerId ? '...' : 'Мій ID',
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _chatIdCtrl,
-                                    onChanged: (val) {
-                                      final parsed = _parseAnyTopicLink(val);
-                                      if (parsed.chatId != null) {
-                                        _chatIdCtrl.text = parsed.chatId!;
-                                        _chatIdCtrl.selection =
-                                            TextSelection.collapsed(
-                                          offset: _chatIdCtrl.text.length,
-                                        );
-                                      }
-                                      setState(() {});
-                                    },
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
-                                      fontSize: 13,
+                                  const SizedBox(width: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: _detectingOwnerId
+                                        ? null
+                                        : _detectOwnerId,
+                                    icon: const Icon(
+                                      Icons.person_search_rounded,
+                                      size: 18,
                                     ),
-                                    decoration: InputDecoration(
-                                      labelText: 'Chat ID групи «OSNOVA ЧАТ»',
-                                      hintText:
-                                          '-100... (або вставте посилання t.me/c/...)',
-                                      filled: true,
-                                      fillColor: OsnovaTheme.bgDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                                    label: Text(
+                                      _detectingOwnerId ? '...' : 'Мій ID',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _chatIdCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 120),
+                                      onChanged: (val) {
+                                        final parsed = _parseAnyTopicLink(val);
+                                        if (parsed.chatId != null) {
+                                          _chatIdCtrl.text = parsed.chatId!;
+                                          _chatIdCtrl.selection =
+                                              TextSelection.collapsed(
+                                            offset: _chatIdCtrl.text.length,
+                                          );
+                                        }
+                                        setState(() {});
+                                      },
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                        fontSize: 13,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            'Chat ID групи «OSNOVA ЧАТ»',
+                                        hintText:
+                                            '-100... (або вставте посилання t.me/c/...)',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                OutlinedButton.icon(
-                                  onPressed:
-                                      _detectingChatId ? null : _detectChatId,
-                                  icon: const Icon(
-                                    Icons.search_rounded,
-                                    size: 18,
+                                  const SizedBox(width: 8),
+                                  OutlinedButton.icon(
+                                    onPressed:
+                                        _detectingChatId ? null : _detectChatId,
+                                    icon: const Icon(
+                                      Icons.search_rounded,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      _detectingChatId ? '...' : 'ID групи',
+                                    ),
                                   ),
-                                  label: Text(
-                                    _detectingChatId ? '...' : 'ID групи',
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
+                        const SizedBox(height: 12),
 
-                      // Картка 2: Напрямок (редаговані кнопки + прив'язка гілок) та анонс
-                      _sectionCard(
-                        title: '2. НАПРЯМОК (ГІЛКА ЧАТУ) ТА АНОНС ПОДІЇ',
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (_activeCategory != null)
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: OsnovaTheme.creamText,
-                                  side: BorderSide(
-                                    color:
-                                        OsnovaTheme.gold.withValues(alpha: 0.4),
+                        // Картка 2: Напрямок (редаговані кнопки + прив'язка гілок) та анонс
+                        _sectionCard(
+                          title: '2. НАПРЯМОК (ГІЛКА ЧАТУ) ТА АНОНС ПОДІЇ',
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_activeCategory != null)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: OsnovaTheme.creamText,
+                                    side: BorderSide(
+                                      color: OsnovaTheme.gold
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
                                   ),
+                                  onPressed: () => _openCategoryEditorDialog(
+                                    existing: _activeCategory,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text(
+                                    'Змінити гілку',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              const SizedBox(width: 6),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: OsnovaTheme.gold,
+                                  foregroundColor: OsnovaTheme.bgDark,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
                                     vertical: 6,
                                   ),
                                 ),
-                                onPressed: () => _openCategoryEditorDialog(
-                                  existing: _activeCategory,
-                                ),
-                                icon:
-                                    const Icon(Icons.edit_outlined, size: 16),
+                                onPressed: () => _openCategoryEditorDialog(),
+                                icon: const Icon(Icons.add_rounded, size: 17),
                                 label: const Text(
-                                  'Змінити гілку',
-                                  style: TextStyle(fontSize: 11.5),
-                                ),
-                              ),
-                            const SizedBox(width: 6),
-                            FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: OsnovaTheme.gold,
-                                foregroundColor: OsnovaTheme.bgDark,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                              ),
-                              onPressed: () => _openCategoryEditorDialog(),
-                              icon: const Icon(Icons.add_rounded, size: 17),
-                              label: const Text(
-                                'Напрямок',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: _categories.map((cat) {
-                                final id = cat['id'] as int;
-                                final name = cat['name'] as String? ?? '';
-                                final topicId = cat['topic_id'] as int?;
-                                final selected = _selectedCategoryId == id;
-                                final branchTag =
-                                    (topicId != null && topicId > 1)
-                                        ? ' • #$topicId'
-                                        : '';
-
-                                return InputChip(
-                                  label: Text('$name$branchTag'),
-                                  selected: selected,
-                                  selectedColor: OsnovaTheme.gold,
-                                  backgroundColor: OsnovaTheme.bgDark,
-                                  checkmarkColor: OsnovaTheme.bgDark,
-                                  deleteIcon: Icon(
-                                    Icons.edit_rounded,
-                                    size: 14,
-                                    color: selected
-                                        ? OsnovaTheme.bgDark
-                                        : OsnovaTheme.goldBright,
-                                  ),
-                                  deleteButtonTooltipMessage:
-                                      'Змінити назву або ID гілки',
-                                  onDeleted: () =>
-                                      _openCategoryEditorDialog(existing: cat),
-                                  labelStyle: TextStyle(
-                                    color: selected
-                                        ? OsnovaTheme.bgDark
-                                        : OsnovaTheme.creamText,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12,
-                                  ),
-                                  onSelected: (_) {
-                                    setState(() => _selectedCategoryId = id);
-                                    _selectSubscribersForSelectedCategory(
-                                      showToast: false,
-                                    );
-                                  },
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _eventTitleCtrl,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: OsnovaTheme.creamText,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              decoration: InputDecoration(
-                                labelText: 'Назва заходу',
-                                hintText:
-                                    'Напр. Вечір Спортивної Мафії / Квіз «Своя гра»',
-                                filled: true,
-                                fillColor: OsnovaTheme.bgDark,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _eventDateCtrl,
-                                    onChanged: (_) => setState(() {}),
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: 'Дата та час',
-                                      filled: true,
-                                      fillColor: OsnovaTheme.bgDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: TextField(
-                                    controller: _eventPriceCtrl,
-                                    onChanged: (_) => setState(() {}),
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: 'Вартість / умови входу',
-                                      filled: true,
-                                      fillColor: OsnovaTheme.bgDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: _eventDescCtrl,
-                              maxLines: 3,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(color: OsnovaTheme.creamText),
-                              decoration: InputDecoration(
-                                labelText: 'Опис події, призи, деталі',
-                                hintText:
-                                    'Розкажіть про формат, ведучого, призи та реєстрацію...',
-                                filled: true,
-                                fillColor: OsnovaTheme.bgDark,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            _buildLivePostPreview(),
-                            const SizedBox(height: 14),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Тегнуто в пості: ${_selectedSubscriberIds.length} чол.',
+                                  'Напрямок',
                                   style: TextStyle(
-                                    color: OsnovaTheme.goldBright,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w900,
                                   ),
                                 ),
-                                FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: const Color(0xFF2AABEE),
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
-                                      vertical: 12,
-                                    ),
-                                  ),
-                                  onPressed:
-                                      _publishingEvent ? null : _publishEvent,
-                                  icon: const Icon(Icons.campaign_rounded),
-                                  label: Text(
-                                    _publishingEvent
-                                        ? 'Публікація...'
-                                        : 'Опублікувати в гілку',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: _categories.map((cat) {
+                                  final id = cat['id'] as int;
+                                  final name = cat['name'] as String? ?? '';
+                                  final topicId = cat['topic_id'] as int?;
+                                  final selected = _selectedCategoryId == id;
+                                  final branchTag =
+                                      (topicId != null && topicId > 1)
+                                          ? ' • #$topicId'
+                                          : '';
 
-                      // Картка 3: Оперативне оповіщення ТІЛЬКИ власнику (@Dominusssss в ЛС)
-                      _sectionCard(
-                        title:
-                            '3. ОПЕРАТИВНЕ ОПОВІЩЕННЯ ВЛАСНИКУ (@Dominusssss В ЛС)',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: _quickAlerts.map((tpl) {
-                                return ActionChip(
-                                  backgroundColor: OsnovaTheme.bgDark,
-                                  label: Text(
-                                    tpl,
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
-                                      fontSize: 11.5,
+                                  return InputChip(
+                                    label: Text('$name$branchTag'),
+                                    selected: selected,
+                                    selectedColor: OsnovaTheme.gold,
+                                    backgroundColor: OsnovaTheme.bgDark,
+                                    checkmarkColor: OsnovaTheme.bgDark,
+                                    deleteIcon: Icon(
+                                      Icons.edit_rounded,
+                                      size: 14,
+                                      color: selected
+                                          ? OsnovaTheme.bgDark
+                                          : OsnovaTheme.goldBright,
                                     ),
-                                  ),
-                                  onPressed: () => setState(
-                                    () => _ownerAlertCtrl.text = tpl,
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _ownerAlertCtrl,
-                                    style: TextStyle(
-                                      color: OsnovaTheme.creamText,
+                                    deleteButtonTooltipMessage:
+                                        'Змінити назву або ID гілки',
+                                    onDeleted: () => _openCategoryEditorDialog(
+                                      existing: cat,
                                     ),
-                                    decoration: InputDecoration(
-                                      hintText:
-                                          'Особисте сповіщення власнику з каси...',
-                                      filled: true,
-                                      fillColor: OsnovaTheme.bgDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
+                                    labelStyle: TextStyle(
+                                      color: selected
+                                          ? OsnovaTheme.bgDark
+                                          : OsnovaTheme.creamText,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                    onSelected: (_) {
+                                      _unfocusAll();
+                                      setState(() => _selectedCategoryId = id);
+                                      _selectSubscribersForSelectedCategory(
+                                        showToast: false,
+                                      );
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _eventTitleCtrl,
+                                scrollPadding:
+                                    const EdgeInsets.only(bottom: 120),
+                                onChanged: (_) => setState(() {}),
+                                style: TextStyle(
+                                  color: OsnovaTheme.creamText,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                decoration: InputDecoration(
+                                  labelText: 'Назва заходу',
+                                  hintText:
+                                      'Напр. Вечір Спортивної Мафії / Квіз «Своя гра»',
+                                  filled: true,
+                                  fillColor: OsnovaTheme.bgDark,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _eventDateCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 120),
+                                      onChanged: (_) => setState(() {}),
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText: 'Дата та час',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: OsnovaTheme.liveGreen,
-                                    foregroundColor: OsnovaTheme.bgDark,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 15,
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _eventPriceCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 120),
+                                      onChanged: (_) => setState(() {}),
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText: 'Вартість / умови входу',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                  onPressed:
-                                      _sendingAlert ? null : _sendOwnerAlert,
-                                  icon:
-                                      const Icon(Icons.send_rounded, size: 18),
-                                  label: Text(
-                                    _sendingAlert ? '...' : 'В ЛС власнику',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w900,
-                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: _eventDescCtrl,
+                                maxLines: 3,
+                                scrollPadding:
+                                    const EdgeInsets.only(bottom: 120),
+                                onChanged: (_) => setState(() {}),
+                                style: TextStyle(color: OsnovaTheme.creamText),
+                                decoration: InputDecoration(
+                                  labelText: 'Опис події, призи, деталі',
+                                  hintText:
+                                      'Розкажіть про формат, ведучого, призи та реєстрацію...',
+                                  filled: true,
+                                  fillColor: OsnovaTheme.bgDark,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ],
+                              ),
+                              const SizedBox(height: 12),
+                              _buildLivePostPreview(),
+                              const SizedBox(height: 14),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Тегнуто в пості: ${_selectedSubscriberIds.length} чол.',
+                                    style: TextStyle(
+                                      color: OsnovaTheme.goldBright,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xFF2AABEE),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 12,
+                                      ),
+                                    ),
+                                    onPressed:
+                                        _publishingEvent ? null : _publishEvent,
+                                    icon: const Icon(Icons.campaign_rounded),
+                                    label: Text(
+                                      _publishingEvent
+                                          ? 'Публікація...'
+                                          : 'Опублікувати в гілку',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+
+                        // Картка 3: Оперативне оповіщення ТІЛЬКИ власнику (@Dominusssss в ЛС)
+                        _sectionCard(
+                          title:
+                              '3. ОПЕРАТИВНЕ ОПОВІЩЕННЯ ВЛАСНИКУ (@Dominusssss В ЛС)',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: _quickAlerts.map((tpl) {
+                                  return ActionChip(
+                                    backgroundColor: OsnovaTheme.bgDark,
+                                    label: Text(
+                                      tpl,
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      _unfocusAll();
+                                      setState(
+                                        () => _ownerAlertCtrl.text = tpl,
+                                      );
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _ownerAlertCtrl,
+                                      scrollPadding:
+                                          const EdgeInsets.only(bottom: 140),
+                                      style: TextStyle(
+                                        color: OsnovaTheme.creamText,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            'Особисте сповіщення власнику з каси...',
+                                        filled: true,
+                                        fillColor: OsnovaTheme.bgDark,
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: OsnovaTheme.liveGreen,
+                                      foregroundColor: OsnovaTheme.bgDark,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 15,
+                                      ),
+                                    ),
+                                    onPressed:
+                                        _sendingAlert ? null : _sendOwnerAlert,
+                                    icon: const Icon(
+                                      Icons.send_rounded,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      _sendingAlert ? '...' : 'В ЛС власнику',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
+              const SizedBox(width: 12),
 
-            // ПРАВА КОЛОНКА: База людей для тегування за напрямками
-            Expanded(
-              flex: 43,
-              child: _sectionCard(
-                title: 'УЧАСНИКИ ТА ІНТЕРЕСИ ДЛЯ ТЕГАННЯ (@USERNAME)',
-                expandChild: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _subNameCtrl,
-                            style: TextStyle(
-                              color: OsnovaTheme.creamText,
-                              fontSize: 13,
-                            ),
-                            decoration: InputDecoration(
-                              labelText: 'Ім\'я (напр. Андрій)',
-                              filled: true,
-                              fillColor: OsnovaTheme.bgDark,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _subUsernameCtrl,
-                            style: TextStyle(
-                              color: OsnovaTheme.creamText,
-                              fontSize: 13,
-                            ),
-                            decoration: InputDecoration(
-                              labelText: '@username в ТГ',
-                              filled: true,
-                              fillColor: OsnovaTheme.bgDark,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          hasNewSubTags
-                              ? 'Обрані інтереси (${_newSubTags.length}):'
-                              : 'Оберіть хоча б 1 напрямок (обов\'язково):',
-                          style: TextStyle(
-                            color: hasNewSubTags
-                                ? OsnovaTheme.sageMuted
-                                : Colors.amberAccent,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: availableTags.map((tag) {
-                        final active = _newSubTags.contains(tag);
-                        return FilterChip(
-                          label:
-                              Text(tag, style: const TextStyle(fontSize: 11)),
-                          selected: active,
-                          selectedColor: OsnovaTheme.gold,
-                          backgroundColor: OsnovaTheme.bgDark,
-                          labelStyle: TextStyle(
-                            color: active
-                                ? OsnovaTheme.bgDark
-                                : OsnovaTheme.creamText,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          onSelected: (val) {
-                            setState(() {
-                              if (val) {
-                                _newSubTags.add(tag);
-                              } else {
-                                _newSubTags.remove(tag);
-                              }
-                            });
-                          },
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: hasNewSubTags
-                            ? OsnovaTheme.gold
-                            : OsnovaTheme.surfaceElevated,
-                        foregroundColor: hasNewSubTags
-                            ? OsnovaTheme.bgDark
-                            : OsnovaTheme.sageMuted,
-                      ),
-                      onPressed: _addSubscriber,
-                      icon:
-                          const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                      label: Text(
-                        hasNewSubTags
-                            ? 'Додати людину в базу'
-                            : 'Оберіть напрямок вище',
-                        style: const TextStyle(fontWeight: FontWeight.w900),
-                      ),
-                    ),
-                    const Divider(height: 20),
+              // ПРАВА КОЛОНКА: База людей для тегування за напрямками
+              Expanded(
+                flex: 43,
+                child: _sectionCard(
+                  title: 'УЧАСНИКИ ТА ІНТЕРЕСИ ДЛЯ ТЕГАННЯ (@USERNAME)',
+                  expandChild: true,
+                  child: LayoutBuilder(
+                    builder: (context, rightConstraints) {
+                      final isCompactHeight = rightConstraints.maxHeight < 460;
 
-                    Row(
-                      children: [
-                        Flexible(
-                          child: OutlinedButton.icon(
-                            onPressed: () =>
-                                _selectSubscribersForSelectedCategory(
-                              showToast: true,
-                            ),
-                            icon: const Icon(Icons.filter_alt_rounded, size: 15),
-                            label: Text(
-                              'Обрати: $_activeCategoryName',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              if (_selectedSubscriberIds.length ==
-                                  _subscribers.length) {
-                                _selectedSubscriberIds.clear();
-                              } else {
-                                _selectedSubscriberIds.addAll(
-                                  _subscribers.map((e) => e['id'] as int),
-                                );
-                              }
-                            });
-                          },
-                          child: const Text(
-                            'Всі / Зняти',
-                            style: TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-
-                    Expanded(
-                      child: _subscribers.isEmpty
-                          ? Center(
-                              child: Text(
-                                'Додайте постійних гостей та команду з @username,\nщоб тегати їх у вибраній гілці «OSNOVA ЧАТ».',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: OsnovaTheme.sageMuted,
-                                  fontSize: 12.5,
+                      if (isCompactHeight) {
+                        return _buildSideScrollbar(
+                          controller: _rightCompactScrollCtrl,
+                          child: SingleChildScrollView(
+                            controller: _rightCompactScrollCtrl,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                rightTopControls,
+                                SizedBox(
+                                  height: 150,
+                                  child: subscribersListWidget,
                                 ),
-                              ),
-                            )
-                          : _buildSideScrollbar(
-                              controller: _subsScrollCtrl,
-                              child: ListView.separated(
-                                controller: _subsScrollCtrl,
-                                padding: const EdgeInsets.only(right: 10),
-                                itemCount: _subscribers.length,
-                                separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 6),
-                                itemBuilder: (_, i) {
-                                  final sub = _subscribers[i];
-                                  final id = sub['id'] as int;
-                                  final isChecked =
-                                      _selectedSubscriberIds.contains(id);
-                                  final tags = (sub['tags'] as String? ?? '')
-                                      .split(',')
-                                      .where((t) => t.trim().isNotEmpty)
-                                      .join(' • ');
-
-                                  return Material(
-                                    type: MaterialType.transparency,
-                                    child: CheckboxListTile(
-                                      value: isChecked,
-                                      activeColor: OsnovaTheme.gold,
-                                      checkColor: OsnovaTheme.bgDark,
-                                      tileColor: OsnovaTheme.bgDark,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      onChanged: (val) {
-                                        setState(() {
-                                          if (val == true) {
-                                            _selectedSubscriberIds.add(id);
-                                          } else {
-                                            _selectedSubscriberIds.remove(id);
-                                          }
-                                        });
-                                      },
-                                      title: Text(
-                                        '${sub['name']} (${sub['username']})',
-                                        style: TextStyle(
-                                          color: OsnovaTheme.creamText,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                                      subtitle: Text(
-                                        tags.isNotEmpty
-                                            ? tags
-                                            : '⚠ Напрямок не вказано (натисніть олівець)',
-                                        style: TextStyle(
-                                          color: tags.isNotEmpty
-                                              ? OsnovaTheme.goldBright
-                                              : Colors.amberAccent,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                      secondary: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          IconButton(
-                                            tooltip: 'Змінити напрямки',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            icon: Icon(
-                                              Icons.edit_outlined,
-                                              color: OsnovaTheme.goldBright,
-                                              size: 18,
-                                            ),
-                                            onPressed: () =>
-                                                _openSubscriberTagsDialog(sub),
-                                          ),
-                                          IconButton(
-                                            tooltip: 'Видалити з бази',
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            icon: const Icon(
-                                              Icons.delete_outline,
-                                              color: Colors.redAccent,
-                                              size: 18,
-                                            ),
-                                            onPressed: () async {
-                                              await _db.deleteTgSubscriber(id);
-                                              _selectedSubscriberIds.remove(id);
-                                              final subs =
-                                                  await _db.getTgSubscribers();
-                                              if (!mounted) return;
-                                              setState(
-                                                () => _subscribers = subs,
-                                              );
-                                            },
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                              ],
                             ),
-                    ),
-                  ],
+                          ),
+                        );
+                      }
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          rightTopControls,
+                          Expanded(child: subscribersListWidget),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

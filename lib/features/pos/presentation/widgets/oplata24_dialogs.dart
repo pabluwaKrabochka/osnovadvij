@@ -9,6 +9,10 @@ import '../controllers/pos_controller.dart';
 import 'osnova_toast.dart';
 
 class Oplata24Dialogs {
+  static void _unfocusAll() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   static InputDecoration _fieldDecoration({
     required String label,
     String? hint,
@@ -66,272 +70,321 @@ class Oplata24Dialogs {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          return Dialog(
-            backgroundColor: OsnovaTheme.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(22),
-              side: BorderSide(
-                color: OsnovaTheme.liveGreen.withValues(alpha: 0.55),
-                width: 1.3,
-              ),
-            ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 530),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Шапка інтеграції ПриватБанку
-                      Row(
+          final media = MediaQuery.of(ctx);
+          final keyboardBottom = media.viewInsets.bottom;
+          final availableHeight =
+              (media.size.height - keyboardBottom - 24).clamp(240.0, 660.0);
+
+          return AnimatedPadding(
+            padding: EdgeInsets.only(bottom: keyboardBottom),
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            child: MediaQuery.removeViewInsets(
+              removeBottom: true,
+              context: ctx,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _unfocusAll,
+                child: Dialog(
+                  insetPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  backgroundColor: OsnovaTheme.surfaceCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(22),
+                    side: BorderSide(
+                      color: OsnovaTheme.liveGreen.withValues(alpha: 0.55),
+                      width: 1.3,
+                    ),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 530,
+                      maxHeight: availableHeight,
+                    ),
+                    child: SingleChildScrollView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  OsnovaTheme.liveGreen,
-                                  const Color(0xFF1F9D55),
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                            child: Icon(
-                              Icons.contactless_rounded,
-                              color: OsnovaTheme.bgDark,
-                              size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'ОПЛАТА24 • ПРИВАТБАНК',
-                                  style: TextStyle(
-                                    color: OsnovaTheme.liveGreen,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 16.5,
-                                    letterSpacing: 0.9,
+                          // Шапка інтеграції ПриватБанку
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      OsnovaTheme.liveGreen,
+                                      const Color(0xFF1F9D55),
+                                    ],
                                   ),
+                                  borderRadius: BorderRadius.circular(13),
                                 ),
-                                Text(
-                                  'Прийом безконтактних платежів через смартфон касира',
-                                  style: TextStyle(
-                                    color: OsnovaTheme.sageMuted,
-                                    fontSize: 12,
+                                child: Icon(
+                                  Icons.contactless_rounded,
+                                  color: OsnovaTheme.bgDark,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'ОПЛАТА24 • ПРИВАТБАНК',
+                                      style: TextStyle(
+                                        color: OsnovaTheme.liveGreen,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 16.5,
+                                        letterSpacing: 0.9,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Прийом безконтактних платежів через смартфон касира',
+                                      style: TextStyle(
+                                        color: OsnovaTheme.sageMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () {
+                                  _unfocusAll();
+                                  Navigator.of(ctx).pop();
+                                },
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: OsnovaTheme.sageMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFF143126), Color(0xFF0A1914)],
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: OsnovaTheme.liveGreen
+                                    .withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  color: OsnovaTheme.liveGreen,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'Вкажіть ключі з кабінету terminal.pb.ua та номер телефону касира, на якому запущено застосунок «Термінал» ПриватБанку.',
+                                    style: TextStyle(
+                                      color: OsnovaTheme.creamText,
+                                      fontSize: 12,
+                                      height: 1.35,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          IconButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            icon: Icon(
-                              Icons.close_rounded,
-                              color: OsnovaTheme.sageMuted,
+
+                          const SizedBox(height: 14),
+
+                          TextField(
+                            controller: phoneCtrl,
+                            scrollPadding: const EdgeInsets.only(bottom: 110),
+                            onTapOutside: (_) => _unfocusAll(),
+                            keyboardType: TextInputType.phone,
+                            style: TextStyle(
+                              color: OsnovaTheme.creamText,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            decoration: _fieldDecoration(
+                              label: 'Телефон касира (380...)',
+                              hint: '380991234567',
+                              icon: Icons.phone_android_rounded,
                             ),
                           ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF143126), Color(0xFF0A1914)],
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: OsnovaTheme.liveGreen.withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline_rounded,
-                              color: OsnovaTheme.liveGreen,
-                              size: 20,
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: clientTokenCtrl,
+                            scrollPadding: const EdgeInsets.only(bottom: 110),
+                            onTapOutside: (_) => _unfocusAll(),
+                            style: TextStyle(
+                              color: OsnovaTheme.creamText,
+                              fontSize: 13,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Вкажіть ключі з кабінету terminal.pb.ua та номер телефону касира, на якому запущено застосунок «Термінал» ПриватБанку.',
-                                style: TextStyle(
-                                  color: OsnovaTheme.creamText,
-                                  fontSize: 12,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      TextField(
-                        controller: phoneCtrl,
-                        keyboardType: TextInputType.phone,
-                        style: TextStyle(
-                          color: OsnovaTheme.creamText,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        decoration: _fieldDecoration(
-                          label: 'Телефон касира (380...)',
-                          hint: '380991234567',
-                          icon: Icons.phone_android_rounded,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: clientTokenCtrl,
-                        style: TextStyle(
-                          color: OsnovaTheme.creamText,
-                          fontSize: 13,
-                        ),
-                        decoration: _fieldDecoration(
-                          label: 'client_token (з кабінету terminal.pb.ua)',
-                          icon: Icons.vpn_key_outlined,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: retailerIdCtrl,
-                        style: TextStyle(
-                          color: OsnovaTheme.creamText,
-                          fontSize: 13,
-                        ),
-                        decoration: _fieldDecoration(
-                          label: 'retailer_id (ID точки OSNOVA, за наявності)',
-                          icon: Icons.storefront_outlined,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: clidCtrl,
-                              style: TextStyle(
-                                color: OsnovaTheme.creamText,
-                                fontSize: 13,
-                              ),
-                              decoration: _fieldDecoration(
-                                label: 'clid (Client ID)',
-                                icon: Icons.badge_outlined,
-                              ),
+                            decoration: _fieldDecoration(
+                              label: 'client_token (з кабінету terminal.pb.ua)',
+                              icon: Icons.vpn_key_outlined,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: TextField(
-                              controller: secretCtrl,
-                              obscureText: obscureSecret,
-                              style: TextStyle(
-                                color: OsnovaTheme.creamText,
-                                fontSize: 13,
-                              ),
-                              decoration: _fieldDecoration(
-                                label: 'secret (Ключ)',
-                                icon: Icons.lock_outline_rounded,
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    obscureSecret
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                    size: 18,
-                                    color: OsnovaTheme.sageMuted,
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: retailerIdCtrl,
+                            scrollPadding: const EdgeInsets.only(bottom: 110),
+                            onTapOutside: (_) => _unfocusAll(),
+                            style: TextStyle(
+                              color: OsnovaTheme.creamText,
+                              fontSize: 13,
+                            ),
+                            decoration: _fieldDecoration(
+                              label:
+                                  'retailer_id (ID точки OSNOVA, за наявності)',
+                              icon: Icons.storefront_outlined,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: clidCtrl,
+                                  scrollPadding:
+                                      const EdgeInsets.only(bottom: 110),
+                                  onTapOutside: (_) => _unfocusAll(),
+                                  style: TextStyle(
+                                    color: OsnovaTheme.creamText,
+                                    fontSize: 13,
                                   ),
-                                  onPressed: () => setDialogState(
-                                    () => obscureSecret = !obscureSecret,
+                                  decoration: _fieldDecoration(
+                                    label: 'clid (Client ID)',
+                                    icon: Icons.badge_outlined,
                                   ),
                                 ),
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: secretCtrl,
+                                  obscureText: obscureSecret,
+                                  scrollPadding:
+                                      const EdgeInsets.only(bottom: 110),
+                                  onTapOutside: (_) => _unfocusAll(),
+                                  style: TextStyle(
+                                    color: OsnovaTheme.creamText,
+                                    fontSize: 13,
+                                  ),
+                                  decoration: _fieldDecoration(
+                                    label: 'secret (Ключ)',
+                                    icon: Icons.lock_outline_rounded,
+                                    suffixIcon: IconButton(
+                                      icon: Icon(
+                                        obscureSecret
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                        size: 18,
+                                        color: OsnovaTheme.sageMuted,
+                                      ),
+                                      onPressed: () => setDialogState(
+                                        () => obscureSecret = !obscureSecret,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
 
-                      const SizedBox(height: 18),
+                          const SizedBox(height: 18),
 
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(),
-                            child: Text(
-                              'Скасувати',
-                              style: TextStyle(color: OsnovaTheme.sageMuted),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Container(
-                            decoration: BoxDecoration(
-                              gradient: OsnovaTheme.goldGradient,
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                            child: Material(
-                              color: Colors.transparent,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(13),
-                                onTap: () async {
-                                  final settings = PrivatTerminalSettingsEntity(
-                                    clid: clidCtrl.text.trim(),
-                                    secret: secretCtrl.text.trim(),
-                                    clientToken: clientTokenCtrl.text.trim(),
-                                    retailerId: retailerIdCtrl.text.trim(),
-                                    cashierPhone: phoneCtrl.text.trim(),
-                                  );
-                                  await ctrl
-                                      .savePrivatTerminalSettings(settings);
-                                  if (ctx.mounted) {
-                                    Navigator.of(ctx).pop();
-                                    OsnovaToast.success(
-                                      context,
-                                      'Параметри Оплата24 збережено',
-                                      subtitle: settings.isConfigured
-                                          ? 'Касир: +${settings.cashierPhone}'
-                                          : 'Заповніть усі обов\'язкові ключі для запуску',
-                                    );
-                                  }
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              TextButton(
+                                onPressed: () {
+                                  _unfocusAll();
+                                  Navigator.of(ctx).pop();
                                 },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                    vertical: 13,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.save_rounded,
-                                        size: 19,
-                                        color: OsnovaTheme.bgDark,
+                                child: Text(
+                                  'Скасувати',
+                                  style:
+                                      TextStyle(color: OsnovaTheme.sageMuted),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                decoration: BoxDecoration(
+                                  gradient: OsnovaTheme.goldGradient,
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(13),
+                                    onTap: () async {
+                                      _unfocusAll();
+                                      final settings =
+                                          PrivatTerminalSettingsEntity(
+                                        clid: clidCtrl.text.trim(),
+                                        secret: secretCtrl.text.trim(),
+                                        clientToken:
+                                            clientTokenCtrl.text.trim(),
+                                        retailerId: retailerIdCtrl.text.trim(),
+                                        cashierPhone: phoneCtrl.text.trim(),
+                                      );
+                                      await ctrl
+                                          .savePrivatTerminalSettings(settings);
+                                      if (ctx.mounted) {
+                                        Navigator.of(ctx).pop();
+                                        OsnovaToast.success(
+                                          context,
+                                          'Параметри Оплата24 збережено',
+                                          subtitle: settings.isConfigured
+                                              ? 'Касир: +${settings.cashierPhone}'
+                                              : 'Заповніть усі обов\'язкові ключі для запуску',
+                                        );
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 13,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        'Зберегти ключі',
-                                        style: TextStyle(
-                                          color: OsnovaTheme.bgDark,
-                                          fontWeight: FontWeight.w900,
-                                          fontSize: 13.5,
-                                        ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.save_rounded,
+                                            size: 19,
+                                            color: OsnovaTheme.bgDark,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'Зберегти ключі',
+                                            style: TextStyle(
+                                              color: OsnovaTheme.bgDark,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -340,17 +393,27 @@ class Oplata24Dialogs {
         },
       ),
     );
+
+    phoneCtrl.dispose();
+    clientTokenCtrl.dispose();
+    retailerIdCtrl.dispose();
+    clidCtrl.dispose();
+    secretCtrl.dispose();
+    _unfocusAll();
   }
 
   static Future<CheckoutResult?> showPaymentWaitingDialog(
     BuildContext context,
     PosController ctrl,
-  ) {
-    return showDialog<CheckoutResult?>(
+  ) async {
+    _unfocusAll();
+    final res = await showDialog<CheckoutResult?>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _Oplata24WaitingDialog(controller: ctrl),
     );
+    _unfocusAll();
+    return res;
   }
 }
 

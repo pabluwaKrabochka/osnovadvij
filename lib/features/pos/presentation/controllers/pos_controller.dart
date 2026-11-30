@@ -52,9 +52,6 @@ class PosController extends ChangeNotifier {
 
   final GlobalKey receiptPrintKey = GlobalKey();
   final Random _random = Random();
-  final ShiftAutoCloseScheduler _autoCloseScheduler = ShiftAutoCloseScheduler();
-
-  void Function(StandardZReportData report)? onAutoZReportCompleted;
 
   ShiftEntity? currentShift;
   List<ProductEntity> products = [];
@@ -65,6 +62,10 @@ class PosController extends ChangeNotifier {
   final List<CartItemEntity> cart = [];
   String paymentMethod = 'card';
   String customFortuneText = '';
+
+  // Знижка на поточний чек (% або фіксована сума в копійках)
+  int discountPercent = 0;
+  int fixedDiscountCents = 0;
 
   int currentCashInDrawer = 0;
   String? connectedPrinterIp;
@@ -129,7 +130,60 @@ class PosController extends ChangeNotifier {
     return products.where((p) => p.category == selectedCategory).toList();
   }
 
-  int get cartTotal => cart.fold<int>(0, (sum, item) => sum + item.totalPrice);
+  int get cartSubtotal =>
+      cart.fold<int>(0, (sum, item) => sum + item.totalPrice);
+
+  int get discountAmount {
+    final sub = cartSubtotal;
+    if (sub <= 0) return 0;
+    if (discountPercent > 0) {
+      return ((sub * discountPercent) / 100).round().clamp(0, sub);
+    }
+    if (fixedDiscountCents > 0) {
+      return fixedDiscountCents.clamp(0, sub);
+    }
+    return 0;
+  }
+
+  bool get hasDiscount => discountAmount > 0;
+
+  String get discountLabel {
+    if (discountPercent > 0) return 'Знижка $discountPercent%';
+    if (fixedDiscountCents > 0) {
+      return 'Знижка (${MoneyFormatter.format(discountAmount)})';
+    }
+    return '';
+  }
+
+  int get cartTotal => (cartSubtotal - discountAmount).clamp(0, cartSubtotal);
+
+  void setDiscountPercent(int percent) {
+    final clean = percent.clamp(0, 100);
+    if (clean == 0) {
+      clearDiscount();
+      return;
+    }
+    discountPercent = clean;
+    fixedDiscountCents = 0;
+    notifyListeners();
+  }
+
+  void setFixedDiscount(int amountCents) {
+    if (amountCents <= 0) {
+      clearDiscount();
+      return;
+    }
+    discountPercent = 0;
+    fixedDiscountCents = amountCents;
+    notifyListeners();
+  }
+
+  void clearDiscount() {
+    if (discountPercent == 0 && fixedDiscountCents == 0) return;
+    discountPercent = 0;
+    fixedDiscountCents = 0;
+    notifyListeners();
+  }
 
   void setCustomFortuneText(String value) {
     if (customFortuneText == value) return;
@@ -183,36 +237,25 @@ class PosController extends ChangeNotifier {
         pbSettings.cashierPhone.isEmpty ? null : pbSettings.cashierPhone;
 
     await _refreshShiftData();
-    _startAutoCloseWatcher();
     notifyListeners();
   }
 
-  void _startAutoCloseWatcher() {
-    if (currentShift == null) return;
-    _autoCloseScheduler.start(
-      currentShiftOpenedAt: DateTime.tryParse(currentShift!.openedAt),
-      onAutoCloseShift: ({required bool isAuto}) async {
-        await performAutoCloseShift();
-      },
-    );
-  }
+  /// Закриває поточну зміну після підтвердження у вікні Z-звіту,
+  /// надсилає звіт у Telegram та обнуляє касу (відкриває нову зміну з 0 грн).
+  Future<StandardZReportData?> closeShiftFromZReport() async {
+    if (currentShift == null) return null;
 
-  Future<void> performAutoCloseShift() async {
-    if (currentShift == null) return;
-    await buildReport(isZReport: true, isAutoClosed: true);
+    await buildReport(
+      isZReport: true,
+      commitClose: true,
+    );
     final closedZ = lastStandardZReport;
-    final carryOverCash = closedZ?.expectedCashInDrawerCents ?? 0;
 
-    currentShift = await _repository.getOrOpenShift(
-      defaultOpeningCash: carryOverCash,
-    );
+    currentShift = await _repository.getOrOpenShift(defaultOpeningCash: 0);
     await _refreshShiftData();
-    _startAutoCloseWatcher();
     notifyListeners();
 
-    if (closedZ != null) {
-      onAutoZReportCompleted?.call(closedZ);
-    }
+    return closedZ;
   }
 
   Future<void> _refreshShiftData() async {
@@ -405,7 +448,6 @@ class PosController extends ChangeNotifier {
         reordered.add(item);
       }
     }
-    // Додаємо решту позицій, якщо вони не потрапили у вибірку
     reordered.addAll(byId.values);
 
     for (int i = 0; i < reordered.length; i++) {
@@ -450,11 +492,17 @@ class PosController extends ChangeNotifier {
     } else {
       cart.removeAt(index);
     }
+    if (cart.isEmpty) {
+      discountPercent = 0;
+      fixedDiscountCents = 0;
+    }
     notifyListeners();
   }
 
   void clearCart() {
     cart.clear();
+    discountPercent = 0;
+    fixedDiscountCents = 0;
     notifyListeners();
   }
 
@@ -544,6 +592,10 @@ class PosController extends ChangeNotifier {
     await _repository.deleteProduct(productId);
     products = await _repository.getActiveProducts();
     cart.removeWhere((item) => item.product.id == productId);
+    if (cart.isEmpty) {
+      discountPercent = 0;
+      fixedDiscountCents = 0;
+    }
     if (!categories.contains(selectedCategory)) {
       selectedCategory = 'Усі';
     }
@@ -627,9 +679,11 @@ class PosController extends ChangeNotifier {
     }
     final itemsSummary =
         cart.map((e) => '${e.product.name} x${e.qty}').join(', ');
-    final purpose = itemsSummary.length > 90
-        ? 'OSNOVA • ${itemsSummary.substring(0, 87)}...'
-        : 'OSNOVA • $itemsSummary';
+    final discountSuffix = hasDiscount ? ' ($discountLabel)' : '';
+    final rawPurpose = 'OSNOVA • $itemsSummary$discountSuffix';
+    final purpose = rawPurpose.length > 90
+        ? '${rawPurpose.substring(0, 87)}...'
+        : rawPurpose;
 
     return _privatTerminalService.initiatePayment(
       amountKopecks: cartTotal,
@@ -699,6 +753,9 @@ class PosController extends ChangeNotifier {
 
     final shiftId = currentShift!.id;
     final itemsSnapshot = List<CartItemEntity>.from(cart);
+    final subtotalSnapshot = cartSubtotal;
+    final discountSnapshot = discountAmount;
+    final discountLabelSnapshot = discountLabel;
     final totalSnapshot = cartTotal;
     final methodSnapshot = paymentMethod;
 
@@ -726,9 +783,24 @@ class PosController extends ChangeNotifier {
       }
     }
 
+    final dbItems = List<CartItemEntity>.from(itemsSnapshot);
+    if (discountSnapshot > 0) {
+      dbItems.add(
+        CartItemEntity(
+          product: ProductEntity(
+            id: 0,
+            name: discountLabelSnapshot,
+            category: 'Знижка',
+            price: -discountSnapshot,
+          ),
+          qty: 1,
+        ),
+      );
+    }
+
     final receiptNum = await _repository.createOrder(
       shiftId: shiftId,
-      items: itemsSnapshot,
+      items: dbItems,
       paymentMethod: methodSnapshot,
       receiptCode: uniqueCode,
       transactionId: externalTransactionId,
@@ -752,6 +824,17 @@ class PosController extends ChangeNotifier {
           )
           .toList(),
       summaryRows: [
+        if (discountSnapshot > 0) ...[
+          ReceiptSummaryRow(
+            label: 'Сума без знижки:',
+            value: MoneyFormatter.format(subtotalSnapshot),
+          ),
+          ReceiptSummaryRow(
+            label: '$discountLabelSnapshot:',
+            value: '-${MoneyFormatter.format(discountSnapshot)}',
+            isBold: true,
+          ),
+        ],
         if (externalTransactionId != null && externalTransactionId.isNotEmpty)
           ReceiptSummaryRow(
             label: 'RRN / Код транзакції:',
@@ -768,6 +851,8 @@ class PosController extends ChangeNotifier {
     );
 
     cart.clear();
+    discountPercent = 0;
+    fixedDiscountCents = 0;
     customFortuneText = '';
     await _refreshShiftData();
     notifyListeners();
@@ -793,7 +878,7 @@ class PosController extends ChangeNotifier {
 
   Future<ShiftReportEntity?> buildReport({
     required bool isZReport,
-    bool isAutoClosed = false,
+    bool commitClose = false,
   }) async {
     if (currentShift == null) return null;
 
@@ -818,7 +903,7 @@ class PosController extends ChangeNotifier {
       shiftNumber: summary.shift.id,
       openedAt: DateTime.tryParse(summary.shift.openedAt) ?? now,
       closedAt: now,
-      isAutoClosed: isAutoClosed,
+      isAutoClosed: false,
       openingCashCents: summary.shift.openingCash,
       cashSalesCents: summary.cashSales,
       cardTerminalSalesCents: summary.cardSales + summary.oplata24Sales,
@@ -886,7 +971,7 @@ class PosController extends ChangeNotifier {
       showSocials: true,
     );
 
-    if (isZReport) {
+    if (isZReport && commitClose) {
       await _repository.closeShift(
         shiftId: shiftId,
         closingCash: expectedDrawer,
@@ -935,11 +1020,5 @@ class PosController extends ChangeNotifier {
 
   Future<void> exportReportToTelegram(ShiftReportEntity report) {
     return _exportService.shareReportFile(report);
-  }
-
-  @override
-  void dispose() {
-    _autoCloseScheduler.dispose();
-    super.dispose();
   }
 }
